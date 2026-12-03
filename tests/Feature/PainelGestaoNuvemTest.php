@@ -265,4 +265,16 @@ class PainelGestaoNuvemTest extends TestCase
         $this->assertFalse($porteiro->fresh()->trocar_senha);
         $this->assertTrue(Hash::check('minha-senha-9', $porteiro->fresh()->password));
     }
+
+    public function test_post_de_atualizacao_do_livewire_nao_e_desviado_para_a_troca_de_senha(): void
+    {
+        $porteiro = $this->operador('caixa.proprio.gerenciar');
+        $porteiro->forceFill(['trocar_senha' => true])->save();
+
+        $url = app('router')->getRoutes()->getByName('default-livewire.update')->uri();
+
+        $resposta = $this->actingAs($porteiro)->postJson('/'.$url, ['components' => []]);
+
+        $this->assertFalse($resposta->isRedirect(route('senha.trocar')), 'O "Salvar e entrar" da troca de senha não pode ser redirecionado para a própria troca.');
+    }
 }
