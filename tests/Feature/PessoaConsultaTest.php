@@ -147,4 +147,52 @@ class PessoaConsultaTest extends TestCase
             ->call('editarIdentificacao')
             ->assertForbidden();
     }
+
+    public function test_encerra_autorizacao_de_prestador_sem_prazo_pela_ficha(): void
+    {
+        $pessoa = Pessoa::factory()->create(['nome' => 'Paulo Prestador']);
+        $autorizacao = AutorizacaoAcesso::query()->create([
+            'pessoa_id' => $pessoa->id, 'tipo' => 'prestador', 'inicio' => now()->subDay(), 'fim' => null, 'status' => 'ativa',
+        ]);
+
+        $tela = Livewire::actingAs($this->operador)->test(PessoaConsulta::class)
+            ->call('abrir', $pessoa->id)
+            ->assertSee('sem término')
+            ->assertSee('Encerrar autorização')
+            ->call('iniciarEncerramento', $autorizacao->id)
+            ->set('motivoEncerramento', 'ok')
+            ->call('encerrarAutorizacao')
+            ->assertHasErrors('motivoEncerramento');
+        $this->assertSame('ativa', $autorizacao->fresh()->status, 'Motivo curto demais não encerra.');
+
+        $tela->set('motivoEncerramento', 'Serviço concluído')
+            ->call('encerrarAutorizacao')
+            ->assertHasNoErrors()
+            ->assertSet('autorizacaoEncerrada', true)
+            ->assertSee('Autorização encerrada')
+            ->assertDontSee('Encerrar autorização');
+
+        $autorizacao->refresh();
+        $this->assertSame('encerrada', $autorizacao->status);
+        $this->assertSame('Serviço concluído', $autorizacao->motivo_encerramento);
+        $this->assertSame($this->operador->id, $autorizacao->encerrada_por);
+    }
+
+    public function test_autorizacao_de_vinculo_nao_e_encerrada_pela_ficha(): void
+    {
+        $pessoa = Pessoa::factory()->create(['nome' => 'Vera Vinculada']);
+        $autorizacao = AutorizacaoAcesso::query()->create([
+            'pessoa_id' => $pessoa->id, 'tipo' => AutorizacaoAcesso::TIPO_VINCULO, 'inicio' => now()->subDay(), 'fim' => null, 'status' => 'ativa',
+        ]);
+
+        Livewire::actingAs($this->operador)->test(PessoaConsulta::class)
+            ->call('abrir', $pessoa->id)
+            ->assertDontSee('Encerrar autorização')
+            ->call('iniciarEncerramento', $autorizacao->id)
+            ->set('motivoEncerramento', 'Tentativa indevida')
+            ->call('encerrarAutorizacao')
+            ->assertHasErrors('motivoEncerramento');
+
+        $this->assertSame('ativa', $autorizacao->fresh()->status);
+    }
 }
