@@ -23,6 +23,10 @@ class Login extends Component
 
     public function useDemoAccount(): void
     {
+        if (! config('acesso.login_demo')) {
+            return;
+        }
+
         $this->identification = 'portaria';
         $this->password = 'sdv2026';
         $this->resetErrorBag();

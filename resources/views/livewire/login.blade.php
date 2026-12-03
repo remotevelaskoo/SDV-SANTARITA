@@ -27,7 +27,9 @@
                 <x-sdv-one-logo class="sdv-one-logo--on-light" />
             </div>
 
+            @if (config('acesso.login_demo'))
             <span class="demo-label">Ambiente de demonstração</span>
+            @endif
             <h2 id="login-title">Entrar no sistema</h2>
             <p class="login-card__intro">Informe sua identificação operacional e sua senha.</p>
 
@@ -90,6 +92,7 @@
                 </button>
             </form>
 
+            @if (config('acesso.login_demo'))
             <div class="demo-access">
                 <div>
                     <strong>Acesso para testar</strong>
@@ -102,6 +105,7 @@
                 </div>
                 <button type="button" wire:click="useDemoAccount">Preencher portaria</button>
             </div>
+            @endif
 
             <a class="forgot-password" href="{{ route('password.request') }}">Esqueci minha senha</a>
             <p class="login-support">Problemas para acessar? Procure o administrador do sistema.</p>
