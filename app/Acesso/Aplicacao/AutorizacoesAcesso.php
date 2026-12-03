@@ -153,16 +153,17 @@ class AutorizacoesAcesso
     }
 
     /**
-     * Autorização com prazo escolhido pelo porteiro (Visitante, Prestador ou
-     * Outro) para quem já tem cadastro e não tem vínculo. Começa agora e vai
+     * Autorização dada pelo porteiro (Visitante, Prestador ou Outro) para quem
+     * já tem cadastro e não tem vínculo. Começa agora. Visitante e Outro vão
      * até o fim informado, no máximo AutorizacaoAcesso::PRAZO_MAXIMO_DIAS.
+     * Prestador não tem fim: vale até ser encerrado (o $fim é ignorado).
      */
     public function registrarAutorizacaoComPrazo(
         Pessoa $pessoa,
         string $tipo,
         ?Imovel $imovel,
         string $responsavel,
-        CarbonImmutable $fim,
+        ?CarbonImmutable $fim,
         ?User $ator = null,
     ): AutorizacaoAcesso {
         if (! in_array($tipo, AutorizacaoAcesso::TIPOS_COM_PRAZO, true)) {
@@ -173,10 +174,13 @@ class AutorizacoesAcesso
         }
 
         $inicio = CarbonImmutable::now();
-        if ($fim->lessThanOrEqualTo($inicio)) {
+        if (AutorizacaoAcesso::semPrazo($tipo)) {
+            $fim = null;
+        } elseif ($fim === null) {
+            throw new RegraIntegracaoViolada('periodo_invalido', 'Informe até quando vale a autorização.');
+        } elseif ($fim->lessThanOrEqualTo($inicio)) {
             throw new RegraIntegracaoViolada('periodo_invalido', 'O fim da autorização precisa ser depois de agora.');
-        }
-        if ($fim->greaterThan($inicio->addDays(AutorizacaoAcesso::PRAZO_MAXIMO_DIAS))) {
+        } elseif ($fim->greaterThan($inicio->addDays(AutorizacaoAcesso::PRAZO_MAXIMO_DIAS))) {
             throw new RegraIntegracaoViolada('periodo_invalido', 'A autorização pode durar no máximo '.AutorizacaoAcesso::PRAZO_MAXIMO_DIAS.' dias.');
         }
 
@@ -187,10 +191,10 @@ class AutorizacoesAcesso
                 ->where('pessoa_id', $pessoa->id)
                 ->whereIn('tipo', [AutorizacaoAcesso::TIPO_TURISTA, ...AutorizacaoAcesso::TIPOS_COM_PRAZO])
                 ->where('status', 'ativa')
-                ->where('fim', '>', now())
+                ->where(fn ($q) => $q->whereNull('fim')->orWhere('fim', '>', now()))
                 ->first();
             if ($emCurso !== null) {
-                throw new RegraIntegracaoViolada('visita_vigente', 'Esta pessoa já tem uma autorização vigente até '.$emCurso->fim->format('d/m/Y H:i').'.');
+                throw new RegraIntegracaoViolada('visita_vigente', 'Esta pessoa já tem uma autorização vigente '.($emCurso->fim !== null ? 'até '.$emCurso->fim->format('d/m/Y H:i') : 'sem prazo').'.');
             }
 
             $autorizacao = AutorizacaoAcesso::query()->create([
