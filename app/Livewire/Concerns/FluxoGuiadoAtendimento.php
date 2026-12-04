@@ -4,6 +4,7 @@ namespace App\Livewire\Concerns;
 
 use App\Acesso\Aplicacao\AutorizacoesAcesso;
 use App\Acesso\Aplicacao\EnvioFacial;
+use App\Acesso\Aplicacao\SituacaoPessoa;
 use App\Acesso\Dominio\ResultadoEnvioFacial;
 use App\Acesso\Dominio\ResultadoEnvioFacialTodos;
 use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
@@ -213,6 +214,17 @@ trait FluxoGuiadoAtendimento
         $usuario = Auth::user();
         if ($decisao === 'liberar' && (! $usuario instanceof User || app(EnvioFacial::class)->caixaFechadoPara($usuario))) {
             $this->addError('liberarEntrada', EnvioFacial::MENSAGEM_CAIXA_FECHADO);
+
+            return;
+        }
+
+        // Pessoa bloqueada ou cadastro excluído não é liberada (PO, 04/12/2026).
+        $pessoaId = $this->quickRegistrationOpen ? $this->quickPessoaExistenteId : $this->currentPessoaId;
+        $situacao = $pessoaId !== null ? Pessoa::query()->whereKey($pessoaId)->value('status') : null;
+        if ($decisao === 'liberar' && in_array($situacao, [SituacaoPessoa::STATUS_BLOQUEADO, SituacaoPessoa::STATUS_EXCLUIDO], true)) {
+            $this->addError('liberarEntrada', $situacao === SituacaoPessoa::STATUS_BLOQUEADO
+                ? 'Pessoa bloqueada: a entrada não pode ser liberada. Fale com o gestor.'
+                : 'Este cadastro foi excluído e não pode ser liberado.');
 
             return;
         }
