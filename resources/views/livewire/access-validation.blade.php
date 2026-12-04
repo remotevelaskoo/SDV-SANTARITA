@@ -455,7 +455,7 @@
                 @endif
                 @include('livewire.partials.foto-pessoa-camera', [
                     'erro' => 'fotoPessoa',
-                    'facial' => $this->facialDoPosto(),
+                    'faciaisEscolha' => $this->faciaisParaCaptura(), 'facial' => $this->facialDoPosto(),
                     'previaServidor' => $fotoPessoa?->isPreviewable() ? $fotoPessoa->temporaryUrl() : null,
                     'rotuloAbrir' => $selfiePre ? 'Tirar outra foto' : null,
                     'fotoAtual' => $selfiePre && auth()->user()?->hasPermission('arquivos.sensiveis.visualizar')
@@ -484,7 +484,7 @@
                 </div>
                 @php($fotoAtual = $currentPerson['photo_url'] ? ['url' => $currentPerson['photo_url'], 'alt' => 'Foto atual de '.$currentPerson['name'], 'legenda' => $currentPerson['photo_origin'] ?? 'Foto do cadastro'] : null)
                 @if ($currentPerson['can_take_photo'])
-                    @include('livewire.partials.foto-pessoa-camera', ['erro' => 'fotoIdentificacao', 'facial' => $this->facialDoPosto(), 'previaServidor' => $fotoIdentificacao?->isPreviewable() ? $fotoIdentificacao->temporaryUrl() : null, 'rotuloAbrir' => $currentPerson['has_photo'] ? 'Tirar nova foto' : null, 'fotoAtual' => $fotoAtual])
+                    @include('livewire.partials.foto-pessoa-camera', ['erro' => 'fotoIdentificacao', 'faciaisEscolha' => $this->faciaisParaCaptura(), 'facial' => $this->facialDoPosto(), 'previaServidor' => $fotoIdentificacao?->isPreviewable() ? $fotoIdentificacao->temporaryUrl() : null, 'rotuloAbrir' => $currentPerson['has_photo'] ? 'Tirar nova foto' : null, 'fotoAtual' => $fotoAtual])
                 @elseif ($fotoAtual)
                     <figure class="foto-pessoa__previa foto-pessoa__atual">
                         <img src="{{ $fotoAtual['url'] }}" alt="{{ $fotoAtual['alt'] }}">

@@ -7,6 +7,7 @@ use App\Integracoes\Aplicacao\TurnosOperacionais;
 use App\Integracoes\Dominio\Enums\StatusEquipamento;
 use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
 use App\Models\Equipamento;
+use App\Models\Posto;
 use App\Models\User;
 use App\Services\ValidadorFotoPessoa;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +25,33 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 trait FotoPelaFacialDoPosto
 {
     private const ALVOS_FOTO_FACIAL = ['fotoPessoa', 'fotoIdentificacao'];
+
+    /**
+     * Facial escolhida pelo operador do posto principal (PO 04/12/2026: a
+     * Guarita Principal escolhe qualquer facial; a do posto vem como padrão).
+     */
+    public ?string $facialCapturaId = null;
+
+    /**
+     * Faciais que o operador pode escolher para a foto: todas as ativas no posto
+     * principal; nos demais, só a do posto (sem escolha).
+     *
+     * @return list<array{id: string, nome: string}>
+     */
+    public function faciaisParaCaptura(): array
+    {
+        $posto = $this->postoDoOperador();
+        if ($posto?->principal() !== true) {
+            return [];
+        }
+        $faciais = Equipamento::query()->terminais()->where('status', StatusEquipamento::Ativo->value)->orderBy('nome')->get()
+            ->map(fn (Equipamento $e) => ['id' => $e->id, 'nome' => $e->nome])->values()->all();
+
+        // A facial do posto vem marcada até o operador escolher outra.
+        $this->facialCapturaId ??= $this->equipamentoDoPosto()?->id ?? ($faciais[0]['id'] ?? null);
+
+        return $faciais;
+    }
 
     /** @return array{id: string, nome: string}|null facial ativa do posto do operador */
     public function facialDoPosto(): ?array
@@ -66,15 +94,32 @@ trait FotoPelaFacialDoPosto
 
     private function equipamentoDoPosto(): ?Equipamento
     {
+        $posto = $this->postoDoOperador();
+        if ($posto === null) {
+            return null;
+        }
+
+        // Posto principal: vale a facial escolhida na tela, se for um terminal ativo.
+        if ($posto->principal() && $this->facialCapturaId !== null && $this->facialCapturaId !== '') {
+            $escolhida = Equipamento::query()->terminais()->where('status', StatusEquipamento::Ativo->value)->find($this->facialCapturaId);
+            if ($escolhida !== null) {
+                return $escolhida;
+            }
+        }
+
+        $equipamento = $posto->facialCaptura;
+
+        return $equipamento?->status === StatusEquipamento::Ativo ? $equipamento : null;
+    }
+
+    private function postoDoOperador(): ?Posto
+    {
         $usuario = Auth::user();
         if (! $usuario instanceof User) {
             return null;
         }
 
-        $turno = rescue(fn () => app(TurnosOperacionais::class)->turnoAtivo($usuario), null, false);
-        $equipamento = $turno?->posto?->facialCaptura;
-
-        return $equipamento?->status === StatusEquipamento::Ativo ? $equipamento : null;
+        return rescue(fn () => app(TurnosOperacionais::class)->turnoAtivo($usuario), null, false)?->posto;
     }
 
     /** Grava a imagem como upload temporário do Livewire, igual a uma foto enviada pela webcam. */

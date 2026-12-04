@@ -47,7 +47,7 @@ class FotoPelaFacialDoPostoTest extends TestCase
 
         $this->operador = $this->abrirCaixa($this->usuarioCom('validacao.registrar', 'pessoas.gerenciar', 'facial.enviar'));
         UsuarioImplantacao::query()->create(['user_id' => $this->operador->id, 'status' => 'ativa']);
-        $this->posto = app(CadastroPostos::class)->criarPosto('BALCAO', 'Balcão da portaria');
+        $this->posto = app(CadastroPostos::class)->criarPosto('BALCAO', 'Balcão da portaria', null, Posto::TIPO_PEDESTRES);
         app(TurnosOperacionais::class)->assumir($this->operador, $this->posto->id);
 
         $this->facial = $this->terminalAtivo(['nome' => 'Facial Espera Turista']);
@@ -114,6 +114,42 @@ class FotoPelaFacialDoPostoTest extends TestCase
             ->call('capturarPelaFacial', 'fotoPessoa')
             ->assertHasErrors('fotoPessoa')
             ->assertSet('fotoPessoa', null);
+    }
+
+    public function test_guarita_principal_escolhe_qualquer_facial_com_a_do_posto_como_padrao(): void
+    {
+        // PO 04/12/2026: Guarita Principal escolhe entre todas; a do posto vem marcada.
+        $outra = $this->terminalAtivo(['nome' => 'Facial Entrada Principal']);
+        $this->simulador()->definirImagemCaptura($outra->id, ImagensPessoaSinteticas::boa());
+        $principal = app(CadastroPostos::class)->criarPosto('PRINCIPAL', 'Guarita Principal');
+        app(CadastroPostos::class)->definirFacialCaptura($principal, $this->facial->id);
+        $this->operador = $this->abrirCaixa($this->usuarioCom('validacao.registrar', 'pessoas.gerenciar', 'facial.enviar'));
+        UsuarioImplantacao::query()->create(['user_id' => $this->operador->id, 'status' => 'ativa']);
+        app(TurnosOperacionais::class)->assumir($this->operador, $principal->id);
+
+        $tela = $this->naFotoDoCadastroRapido()
+            ->assertSee('Facial da foto')
+            ->assertSee('Facial Entrada Principal')
+            ->assertSet('facialCapturaId', $this->facial->id)
+            ->set('facialCapturaId', $outra->id)
+            ->call('capturarPelaFacial', 'fotoPessoa')
+            ->assertHasNoErrors()
+            ->assertSee('Foto da facial Facial Entrada Principal');
+        $this->assertInstanceOf(TemporaryUploadedFile::class, $tela->get('fotoPessoa'));
+    }
+
+    public function test_outros_postos_usam_so_a_facial_do_posto(): void
+    {
+        $outra = $this->terminalAtivo(['nome' => 'Facial Entrada Principal']);
+        app(CadastroPostos::class)->definirFacialCaptura($this->posto, $this->facial->id);
+
+        $this->naFotoDoCadastroRapido()
+            ->assertDontSee('Facial da foto')
+            ->assertSee('Capturar pela facial')
+            ->set('facialCapturaId', $outra->id)
+            ->call('capturarPelaFacial', 'fotoPessoa')
+            ->assertHasNoErrors()
+            ->assertSee('Foto da facial Facial Espera Turista');
     }
 
     public function test_pessoa_ja_cadastrada_tambem_e_fotografada_pela_facial(): void

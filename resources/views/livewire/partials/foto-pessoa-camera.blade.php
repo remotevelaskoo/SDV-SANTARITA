@@ -46,6 +46,18 @@
     </div>
 
     <div class="foto-pessoa__acoes">
+        @if (! empty($faciaisEscolha))
+            <label class="ui-field">
+                <span class="ui-field__label">Facial da foto</span>
+                <span class="ui-select-control">
+                    <select class="ui-field__control ui-field__select" wire:model.live="facialCapturaId">
+                        @foreach ($faciaisEscolha as $opcao)
+                            <option value="{{ $opcao['id'] }}" @selected(($facial['id'] ?? null) === $opcao['id'])>{{ $opcao['nome'] }}</option>
+                        @endforeach
+                    </select>
+                </span>
+            </label>
+        @endif
         @if (! empty($facial))
             <button type="button" class="ui-button ui-button--primary ui-button--lg" x-show="!ativa" x-on:click="encerrar(); $wire.capturarPelaFacial('{{ $erro }}')" wire:loading.attr="disabled" wire:target="capturarPelaFacial"><span class="ui-button__icon"><x-icon name="camera" /></span><span class="ui-button__content" wire:loading.remove wire:target="capturarPelaFacial">{{ empty($previaServidor) ? 'Capturar pela facial' : 'Capturar de novo' }}</span><span class="ui-button__content" wire:loading wire:target="capturarPelaFacial">Capturando…</span></button>
             <small class="foto-pessoa__facial">Peça para a pessoa olhar para a facial {{ $facial['nome'] }}.</small>
