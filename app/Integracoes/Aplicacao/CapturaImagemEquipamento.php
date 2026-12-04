@@ -50,6 +50,43 @@ class CapturaImagemEquipamento
         if (! $ator->hasPermission('integracoes.gerenciar')) {
             throw new RegraIntegracaoViolada('sem_permissao', 'Você não tem permissão para operar equipamentos.');
         }
+        $imagem = $this->executar($equipamento);
+
+        return [
+            'resultado' => $imagem->resultado->value,
+            'codigo' => $imagem->codigo,
+            'mensagem' => $this->sanitizador->texto($imagem->mensagem),
+            'capturada_em' => $imagem->capturadaEm?->format(DATE_ATOM),
+            'tamanho_bytes' => $imagem->tamanhoBytes(),
+            'tipo_mime' => $imagem->tipoMime,
+        ];
+    }
+
+    /**
+     * Foto da pessoa pela câmera do terminal facial do posto (pedido do PO de
+     * 04/12/2026): quem cadastra pessoas fotografa sem precisar de permissão de
+     * equipamentos. Devolve a imagem para virar a foto do cadastro, que segue a
+     * mesma conferência da foto tirada pela webcam. Só terminal ativo.
+     */
+    public function fotoParaCadastro(Equipamento $equipamento, User $ator): ImagemCapturada
+    {
+        if (! $ator->hasPermission('pessoas.gerenciar')) {
+            throw new RegraIntegracaoViolada('sem_permissao', 'Você não tem permissão para fotografar pessoas.');
+        }
+        if ($equipamento->status !== StatusEquipamento::Ativo) {
+            throw new RegraIntegracaoViolada('equipamento_inativo', 'A facial deste posto não está ativa. Use a webcam ou peça ao gestor para revisar o posto.');
+        }
+
+        $imagem = $this->executar($equipamento);
+        if ($imagem->resultado !== ResultadoEquipamento::Confirmado) {
+            throw new RegraIntegracaoViolada($imagem->codigo ?? 'captura_falhou', 'A facial não devolveu a foto: '.($this->sanitizador->texto($imagem->mensagem) ?: 'tente de novo ou use a webcam.'));
+        }
+
+        return $imagem;
+    }
+
+    private function executar(Equipamento $equipamento): ImagemCapturada
+    {
         if ($equipamento->status === StatusEquipamento::Inativo) {
             throw new RegraIntegracaoViolada('equipamento_inativo', 'Equipamento inativo.');
         }
@@ -72,14 +109,7 @@ class CapturaImagemEquipamento
             $imagem = $this->validar($imagem);
             $this->registrar($equipamento, $imagem, $latencia);
 
-            return [
-                'resultado' => $imagem->resultado->value,
-                'codigo' => $imagem->codigo,
-                'mensagem' => $this->sanitizador->texto($imagem->mensagem),
-                'capturada_em' => $imagem->capturadaEm?->format(DATE_ATOM),
-                'tamanho_bytes' => $imagem->tamanhoBytes(),
-                'tipo_mime' => $imagem->tipoMime,
-            ];
+            return $imagem;
         } finally {
             $trava->release();
         }

@@ -4,8 +4,10 @@ namespace App\Livewire;
 
 use App\Integracoes\Aplicacao\CadastroPostos;
 use App\Integracoes\Aplicacao\TurnosOperacionais;
+use App\Integracoes\Dominio\Enums\StatusEquipamento;
 use App\Integracoes\Dominio\Enums\StatusPontoAcesso;
 use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
+use App\Models\Equipamento;
 use App\Models\PontoAcesso;
 use App\Models\Posto;
 use App\Models\User;
@@ -40,6 +42,9 @@ class PostoManagement extends Component
 
     /** @var array<string, string> posto => ponto escolhido */
     public array $pontoEscolhido = [];
+
+    /** @var array<string, string> posto => facial de captura escolhida ('' = webcam) */
+    public array $facialEscolhida = [];
 
     /** Posto em liberação e o motivo informado. */
     public ?string $liberandoId = null;
@@ -106,6 +111,18 @@ class PostoManagement extends Component
         $this->executar(fn () => $cadastro->desvincularPonto(Posto::query()->findOrFail($postoId), PontoAcesso::query()->findOrFail($pontoId), $ator), 'Ponto removido do posto');
     }
 
+    /** Facial de captura da foto escolhida para cada posto (pedido do PO de 04/12/2026). */
+    public function definirFacialCaptura(string $postoId, CadastroPostos $cadastro): void
+    {
+        $ator = $this->gestor();
+        $equipamentoId = $this->facialEscolhida[$postoId] ?? '';
+        $this->executar(
+            fn () => $cadastro->definirFacialCaptura(Posto::query()->findOrFail($postoId), $equipamentoId === '' ? null : $equipamentoId, $ator),
+            $equipamentoId === '' ? 'Posto sem facial de captura' : 'Facial de captura definida',
+            $equipamentoId === '' ? 'A foto neste posto volta a ser tirada pela webcam.' : 'O botão "Capturar pela facial" aparece na foto do atendimento deste posto.',
+        );
+    }
+
     public function iniciarLiberacao(string $postoId): void
     {
         $this->liberador();
@@ -133,11 +150,17 @@ class PostoManagement extends Component
         $usuario = $this->usuario();
         abort_unless($usuario->hasPermission('integracoes.gerenciar') || $usuario->hasPermission(TurnosOperacionais::PERMISSAO_LIBERAR), 403);
 
+        $postos = Posto::query()->with(['pontosVigentes', 'facialCaptura'])
+            ->orderByRaw("case status when 'ativo' then 0 else 1 end")
+            ->orderByRaw("case tipo when 'principal' then 0 when 'veiculos' then 1 when 'pedestres' then 2 else 3 end")
+            ->orderBy('nome')->get();
+        foreach ($postos as $posto) {
+            $this->facialEscolhida[$posto->id] ??= (string) $posto->equipamento_captura_id;
+        }
+
         return view('livewire.posto-management', [
-            'postos' => Posto::query()->with(['pontosVigentes'])
-                ->orderByRaw("case status when 'ativo' then 0 else 1 end")
-                ->orderByRaw("case tipo when 'principal' then 0 when 'veiculos' then 1 when 'pedestres' then 2 else 3 end")
-                ->orderBy('nome')->get(),
+            'postos' => $postos,
+            'faciais' => Equipamento::query()->terminais()->where('status', StatusEquipamento::Ativo->value)->orderBy('nome')->get(),
             'ocupacoes' => $turnos->ocupacoes(),
             'pontos' => PontoAcesso::query()->where('status', '!=', StatusPontoAcesso::Inativo->value)->orderBy('nome')->get(),
             'podeGerenciar' => $usuario->hasPermission('integracoes.gerenciar'),
