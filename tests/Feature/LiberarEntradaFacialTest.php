@@ -133,6 +133,18 @@ class LiberarEntradaFacialTest extends TestCase
         $this->assertSame([], $this->simulador()->credenciaisGravadas($terminal->id));
     }
 
+    public function test_cadastro_rapido_abre_com_o_perfil_turista(): void
+    {
+        // PO 04/12/2026: turista é o perfil mais usado; os demais o porteiro escolhe.
+        Livewire::actingAs($this->operador)->test(AccessValidation::class)
+            ->call('openQuickRegistration')
+            ->assertSet('quickAccessType', 'turista')
+            ->set('quickAccessType', 'prestador')
+            ->call('cancelQuickRegistration')
+            ->call('openQuickRegistration')
+            ->assertSet('quickAccessType', 'turista');
+    }
+
     public function test_turista_novo_liberado_ganha_24_horas_e_vai_ao_terminal_facial(): void
     {
         $this->novoNoConcluir('turista')
