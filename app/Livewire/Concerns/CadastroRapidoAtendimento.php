@@ -66,7 +66,7 @@ trait CadastroRapidoAtendimento
 
     public string $quickPhone = '';
 
-    public string $quickAccessType = 'visitante';
+    public string $quickAccessType = 'turista';
 
     public string $quickResponsible = '';
 
@@ -710,7 +710,7 @@ trait CadastroRapidoAtendimento
         $this->quickDocument = '';
         $this->quickDocNumero = '';
         $this->quickPhone = '';
-        $this->quickAccessType = 'visitante';
+        $this->quickAccessType = 'turista';
         $this->quickResponsible = '';
         $this->quickPropertyCode = '';
         $this->quickNotes = '';
