@@ -15,7 +15,9 @@ class ExigirTrocaDeSenha
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! Auth::user()?->trocar_senha || $request->routeIs('senha.trocar', 'logout') || $request->routeIs('livewire.*')) {
+        // No Livewire 4 o POST de atualização se chama "default-livewire.update": sem
+        // liberar esse nome, o próprio "Salvar e entrar" da troca era redirecionado.
+        if (! Auth::user()?->trocar_senha || $request->routeIs('senha.trocar', 'logout') || $request->routeIs('livewire.*', 'default-livewire.*')) {
             return $next($request);
         }
 
