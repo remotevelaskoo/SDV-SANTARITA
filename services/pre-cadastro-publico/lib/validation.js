@@ -153,6 +153,18 @@ export function normalize(
                 visit_date <= allowed.max),
         `Informe a data prevista da visita entre hoje e os próximos ${VISIT_MAX_DAYS} dias.`,
     );
+    // Visitante (PO, 15/12/2026): casa de destino e até quando fica, no máximo 30 dias.
+    const visit_end_date =
+        access_type === "visitante"
+            ? text(input.visitEndDate, 10, "até quando fica", true)
+            : null;
+    check(
+        access_type !== "visitante" ||
+            (validDay(visit_end_date) &&
+                visit_end_date >= visit_date &&
+                visit_end_date <= allowed.max),
+        `Informe até quando fica: do dia da chegada até os próximos ${VISIT_MAX_DAYS} dias.`,
+    );
     const hasVehicle = !turista && input.hasVehicle;
     check(
         turista || typeof input.hasVehicle === "boolean",
@@ -177,8 +189,8 @@ export function normalize(
         phone,
         email,
         access_type,
-        address_informed:
-            morador || turista ? null : text(input.address, 500, "endereço"),
+        // Endereço de casa não é pedido (PO, 15/12/2026): só o endereço de destino.
+        address_informed: null,
         destination_property,
         destination_label:
             access_type === "turista"
@@ -186,6 +198,7 @@ export function normalize(
                 : destination_property,
         responsible_name,
         visit_date,
+        visit_end_date,
         vehicle_plate,
         vehicle_model: hasVehicle
             ? text(input.vehicleModel, 100, "modelo")

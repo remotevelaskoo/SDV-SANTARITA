@@ -180,7 +180,12 @@ function conditionals() {
     const morador = type === "morador";
     $("#data-visita").hidden = turista || morador;
     form.elements.visitDate.required = !turista && !morador;
-    $("#endereco-residencial").hidden = turista || morador;
+    // Visitante informa a casa de destino e até quando fica.
+    const visitante = type === "visitante";
+    $("#data-saida").hidden = !visitante;
+    form.elements.visitEndDate.required = visitante;
+    form.elements.visitEndDate.min =
+        form.elements.visitDate.value || form.elements.visitDate.min;
     $("#secao-veiculo").hidden = turista;
     if (turista) form.elements.hasVehicle.checked = false;
     if (destinationType !== type) {
@@ -412,6 +417,8 @@ try {
     form.elements.visitDate.min = config.visitWindow.min;
     form.elements.visitDate.max = config.visitWindow.max;
     form.elements.visitDate.value ||= config.visitWindow.min;
+    form.elements.visitEndDate.min = config.visitWindow.min;
+    form.elements.visitEndDate.max = config.visitWindow.max;
     $("#loading").hidden = true;
     if (id && receipt) {
         showReceipt();

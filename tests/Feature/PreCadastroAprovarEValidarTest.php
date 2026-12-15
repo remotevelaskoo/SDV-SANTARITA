@@ -163,6 +163,18 @@ class PreCadastroAprovarEValidarTest extends TestCase
         $this->assertSame(0, AutorizacaoAcesso::query()->count());
     }
 
+    public function test_visitante_ja_vem_com_o_prazo_de_ate_quando_fica(): void
+    {
+        $registro = $this->preCadastro(['period_start' => now()->startOfDay(), 'period_end' => now()->addDays(5)->startOfDay()]);
+        $registro->update(['status' => 'aprovado']);
+
+        Livewire::withQueryParams(['pre-cadastro' => $registro->id])
+            ->actingAs($this->operador('validacao.registrar', 'pessoas.gerenciar'))
+            ->test(AccessValidation::class)
+            ->assertSet('quickAccessType', 'visitante')
+            ->assertSet('validoAte', now()->addDays(5)->startOfDay()->format('Y-m-d\TH:i'));
+    }
+
     public function test_morador_abre_o_cadastro_rapido_com_endereco_e_salvar_cria_o_vinculo(): void
     {
         // PO, 15/12/2026: link de moradores com endereço obrigatório.

@@ -151,7 +151,7 @@ class PreCadastroNuvem
             'protocol' => ['required', 'string', 'max:80', 'regex:/^PRE-SRA-[A-F0-9]{32}$/'],
             // Tolerância para pequena diferença entre o relógio da nuvem e o da portaria.
             'submitted_at' => ['required', 'date', 'before_or_equal:'.now()->addMinutes(5)->toIso8601String()],
-            'dados' => ['required', 'array:name,document,document_type,birth_date,phone,email,access_type,address_informed,destination_property,destination_label,responsible_name,visit_date,vehicle_plate,vehicle_model,vehicle_color'],
+            'dados' => ['required', 'array:name,document,document_type,birth_date,phone,email,access_type,address_informed,destination_property,destination_label,responsible_name,visit_date,visit_end_date,vehicle_plate,vehicle_model,vehicle_color'],
             'dados.name' => ['required', 'string', 'min:3', 'max:120'],
             'dados.document' => ['required', 'regex:/^\d{11}$/'],
             'dados.document_type' => ['required', Rule::in(['cnh', 'rg_cin'])],
@@ -164,6 +164,8 @@ class PreCadastroNuvem
             'dados.destination_label' => ['required', 'string', 'max:160'],
             'dados.responsible_name' => ['nullable', 'string', 'max:120', 'required_if:dados.access_type,visitante', 'prohibited_unless:dados.access_type,visitante'],
             'dados.visit_date' => ['nullable', 'date_format:Y-m-d'],
+            // Visitante: até quando fica (PO, 15/12/2026).
+            'dados.visit_end_date' => ['nullable', 'date_format:Y-m-d', 'prohibited_unless:dados.access_type,visitante'],
             'dados.vehicle_plate' => ['nullable', 'regex:/^[A-Z]{3}\d[A-Z0-9]\d{2}$/'],
             'dados.vehicle_model' => ['nullable', 'string', 'max:100'],
             'dados.vehicle_color' => ['nullable', 'string', 'max:40'],
@@ -176,7 +178,8 @@ class PreCadastroNuvem
         // Data prevista: do dia do envio até 30 dias depois, no fuso do condomínio.
         $submitted = Carbon::parse($data['submitted_at']);
         $visita = $this->dataDaVisita($data['dados']['visit_date'] ?? null, $submitted);
-        unset($data['dados']['visit_date']);
+        $fim = $this->fimDaVisita($data['dados']['access_type'], $visita, $data['dados']['visit_end_date'] ?? null);
+        unset($data['dados']['visit_date'], $data['dados']['visit_end_date']);
 
         $expected = $data['dados']['document_type'] === 'rg_cin' ? ['documento', 'documento_verso', 'selfie'] : ['documento', 'selfie'];
         $actual = array_column($data['files'], 'category');
@@ -216,12 +219,11 @@ class PreCadastroNuvem
                 $uploads[$file['category']] = new UploadedFile($path, $file['category'].'.jpg', 'image/jpeg', null, true);
             }
 
-            return DB::transaction(function () use ($data, $uploads, $implantacao, $submitted, $visita, &$stored): PreRegistration {
+            return DB::transaction(function () use ($data, $uploads, $implantacao, $submitted, $visita, $fim, &$stored): PreRegistration {
                 $record = PreRegistration::query()->create([
                     ...$data['dados'],
                     'protocol' => $data['protocol'], 'status' => 'aguardando', 'version' => 1,
-                    // Morador não tem data de visita: a ficha fica 30 dias aguardando a conferência.
-                    'period_start' => $visita, 'period_end' => $visita->copy()->addDays($data['dados']['access_type'] === 'morador' ? 30 : 1),
+                    'period_start' => $visita, 'period_end' => $fim,
                     'submitted_at' => $submitted,
                     'document_status' => 'Arquivo protegido disponível; leitura automática não realizada — conferência manual obrigatória',
                     'selfie_status' => 'Arquivo protegido disponível para conferência',
@@ -264,6 +266,29 @@ class PreCadastroNuvem
         }
 
         return $visita;
+    }
+
+    /**
+     * Visitante: fim do dia em que diz que vai embora (até 30 dias da chegada).
+     * Morador: sem data de visita, a ficha fica 30 dias aguardando a conferência.
+     * Demais (e envio antigo de visitante sem a data): 24 h.
+     */
+    private function fimDaVisita(string $tipo, Carbon $visita, ?string $ate): Carbon
+    {
+        if ($tipo === 'morador') {
+            return $visita->copy()->addDays(30);
+        }
+        if ($ate === null) {
+            return $visita->copy()->addDay();
+        }
+        $fuso = (string) config('app.timezone');
+        $saida = Carbon::createFromFormat('!Y-m-d', $ate, $fuso);
+        $chegada = $visita->copy()->setTimezone($fuso)->startOfDay();
+        if ($saida->lt($chegada) || $saida->gt($chegada->copy()->addDays(30))) {
+            throw new FalhaImportacao('dados_invalidos', ['dados.visit_end_date']);
+        }
+
+        return $saida->addDay();
     }
 
     private function publicarCatalogo(Implantacao $implantacao): void

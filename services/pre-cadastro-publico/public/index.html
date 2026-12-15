@@ -85,10 +85,14 @@
                                 type="date"
                                 autocomplete="bday" /></label
                         ><label id="data-visita"
-                            >Data prevista da visita<input
+                            >Data da chegada<input
                                 name="visitDate"
                                 type="date"
                                 required /></label
+                        ><label id="data-saida" hidden
+                            >Fica até<input
+                                name="visitEndDate"
+                                type="date" /></label
                         ><label id="destino" hidden
                             ><span id="destino-rotulo">Endereço de destino</span
                             ><select name="destinationProperty">
@@ -97,14 +101,7 @@
                         ><p id="destino-vazio" class="wide" role="status" hidden>
                             Nenhum endereço disponível para este tipo de acesso
                             no momento. Procure a administração do condomínio.
-                        </p
-                        ><label class="wide" id="endereco-residencial"
-                            >Endereço onde mora <small>opcional</small
-                            ><input
-                                name="address"
-                                maxlength="500"
-                                autocomplete="street-address"
-                        /></label>
+                        </p>
                     </div>
                 </section>
                 <section>

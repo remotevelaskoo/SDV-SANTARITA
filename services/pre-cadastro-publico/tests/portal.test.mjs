@@ -267,7 +267,10 @@ test("telefone e dados preenchidos são validados", () => {
     };
     const destinos = [{ label: "Real", responsible: null }];
     assert.throws(() =>
-        normalize({ ...prestador, hasVehicle: true, plate: "errada" }, destinos),
+        normalize(
+            { ...prestador, hasVehicle: true, plate: "errada" },
+            destinos,
+        ),
     );
 });
 test("turista: só nome, CPF, documento e selfie; data, endereço e veículo ficam de fora", () => {
@@ -301,11 +304,54 @@ test("imóvel obrigatório no formulário público para visitante/prestador, sem
                 ...valid,
                 accessType: "visitante",
                 destinationProperty: "Real",
+                visitEndDate: localDate(),
                 responsibleName: "forjado",
             },
             [{ label: "Real", responsible: "Responsável real" }],
         ).responsible_name,
         "Responsável real",
+    );
+});
+test("visitante informa até quando fica (até 30 dias); endereço de casa não é guardado", () => {
+    const now = new Date("2026-11-11T15:00:00Z");
+    const destinos = [{ label: "Real", responsible: "Responsável real" }];
+    const visitante = (change) =>
+        normalize(
+            {
+                ...valid,
+                accessType: "visitante",
+                destinationProperty: "Real",
+                visitDate: "2026-11-12",
+                visitEndDate: "2026-11-15",
+                address: "Rua de casa, 1",
+                ...change,
+            },
+            destinos,
+            now,
+        );
+    const data = visitante({});
+    assert.equal(data.visit_date, "2026-11-12");
+    assert.equal(data.visit_end_date, "2026-11-15");
+    assert.equal(data.address_informed, null);
+    assert.equal(
+        visitante({ visitEndDate: "2026-11-12" }).visit_end_date,
+        "2026-11-12",
+    );
+    for (const visitEndDate of [
+        undefined,
+        "",
+        "2026-11-11",
+        "2026-12-12",
+        "2026-02-31",
+    ])
+        assert.throws(
+            () => visitante({ visitEndDate }),
+            (error) => error.status === 422,
+        );
+    // Só o visitante tem data de saída.
+    assert.equal(
+        normalize({ ...valid, visitEndDate: "2026-11-15" }).visit_end_date,
+        null,
     );
 });
 test("segredos ausentes/errados não autenticam", () => {

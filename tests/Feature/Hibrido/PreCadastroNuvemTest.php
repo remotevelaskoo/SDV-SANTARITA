@@ -202,6 +202,30 @@ class PreCadastroNuvemTest extends TestCase
         $this->assertDatabaseCount('autorizacoes_acesso', 0);
     }
 
+    public function test_visitante_informa_ate_quando_fica_e_a_ficha_vale_ate_o_fim_desse_dia(): void
+    {
+        $this->item['dados'] = [...$this->item['dados'], 'access_type' => 'visitante', 'destination_property' => 'Imóvel de teste',
+            'destination_label' => 'Imóvel de teste', 'responsible_name' => 'Responsável de teste',
+            'visit_date' => now('America/Sao_Paulo')->addDay()->toDateString(), 'visit_end_date' => now('America/Sao_Paulo')->addDays(5)->toDateString()];
+        $this->cloud();
+        $this->assertSame(0, app(PreCadastroNuvem::class)->sincronizar()['falhas']);
+        $record = PreRegistration::query()->sole();
+        $this->assertTrue($record->period_start->equalTo(now('America/Sao_Paulo')->addDay()->startOfDay()));
+        $this->assertTrue($record->period_end->equalTo(now('America/Sao_Paulo')->addDays(6)->startOfDay()));
+
+        // Saída antes da chegada, além de 30 dias ou em quem não é visitante é recusada.
+        foreach ([now('America/Sao_Paulo')->toDateString(), now('America/Sao_Paulo')->addDays(40)->toDateString()] as $ate) {
+            $this->item['id'] = (string) Str::uuid();
+            $this->item['dados']['visit_end_date'] = $ate;
+            $this->assertSame(1, app(PreCadastroNuvem::class)->sincronizar()['falhas']);
+        }
+        $this->item['id'] = (string) Str::uuid();
+        $this->item['dados'] = [...$this->item['dados'], 'access_type' => 'prestador', 'responsible_name' => null,
+            'visit_end_date' => now('America/Sao_Paulo')->addDays(2)->toDateString()];
+        $this->assertSame(1, app(PreCadastroNuvem::class)->sincronizar()['falhas']);
+        $this->assertDatabaseCount('pre_registrations', 1);
+    }
+
     public function test_desligado_por_configuracao_nao_envia_requisicoes(): void
     {
         config(['pre_cadastro_nuvem.enabled' => false]);

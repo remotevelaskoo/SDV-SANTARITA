@@ -9,6 +9,7 @@ use App\Livewire\Concerns\CadastroRapidoAtendimento;
 use App\Livewire\Concerns\CapturaDocumentoAssistida;
 use App\Livewire\Concerns\ConferenciaDadosIdentificacao;
 use App\Livewire\Concerns\FluxoGuiadoAtendimento;
+use App\Models\AutorizacaoAcesso;
 use App\Models\CaixaTurno;
 use App\Models\CapturaPlaca;
 use App\Models\Catalogo;
@@ -169,7 +170,7 @@ class AccessValidation extends Component
             } elseif (! $this->tipoDoCadastro()['travado']) {
                 // Visitante e prestador: tipo, endereço e responsável vêm do pré-cadastro para conferência.
                 $this->tipoAtendimento = $pre->access_type;
-                $this->validoAte = now()->addDay()->format('Y-m-d\TH:i');
+                $this->validoAte = $this->validadeDoPreCadastro($pre);
                 if ($pre->access_type === 'visitante') {
                     $this->imovelAtendimento = $this->codigoDoEndereco($pre);
                     $this->responsavelAtendimento = (string) $pre->responsible_name;
@@ -196,6 +197,7 @@ class AccessValidation extends Component
                 $this->quickPessoaExistenteId = $pessoaId;
             }
             $this->preencherCadastroRapido($pre);
+            $this->validoAte = $this->validadeDoPreCadastro($pre);
             $resultado = $moradorComCadastro ? 'cadastro_rapido_pessoa_existente' : 'cadastro_rapido';
             $this->avisoPreCadastro = [
                 'variant' => 'info',
@@ -259,6 +261,17 @@ class AccessValidation extends Component
         }
 
         $this->checkQuickDocument();
+    }
+
+    /** Visitante: até quando disse que fica (no máximo 30 dias a partir de agora); senão 24 h. */
+    private function validadeDoPreCadastro(PreRegistration $pre): string
+    {
+        $padrao = now()->addDay();
+        $fim = $pre->access_type === 'visitante' && $pre->period_end !== null && $pre->period_end->greaterThan($padrao)
+            ? $pre->period_end->copy()->min(now()->addDays(AutorizacaoAcesso::PRAZO_MAXIMO_DIAS))
+            : $padrao;
+
+        return $fim->format('Y-m-d\TH:i');
     }
 
     /** Código do endereço do pré-cadastro, se ainda estiver ativo no catálogo. */
