@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Acesso\Aplicacao\AutorizacoesAcesso;
 use App\Acesso\Aplicacao\EnvioFacial;
 use App\Livewire\AccessValidation;
 use App\Models\AutorizacaoAcesso;
@@ -168,20 +169,35 @@ class LiberarEntradaFacialTest extends TestCase
         $this->assertCount(1, $pedidos->pluck('payload.credencial_id')->unique(), 'Mesmo cadastro e validade nos dois terminais.');
     }
 
-    public function test_prestador_novo_liberado_ganha_o_prazo_escolhido(): void
+    public function test_prestador_novo_liberado_fica_sem_prazo_ate_ser_encerrado(): void
     {
-        $fim = now()->addDays(3)->startOfMinute();
-
-        $this->novoNoConcluir('prestador', ['validoAte' => $fim->format('Y-m-d\TH:i')])
-            ->assertSee('Prestador até '.$fim->format('d/m/Y H:i'))
+        // PO 02/12/2026: prestador sem endereço não tem data de fim; vale até encerrar.
+        $this->novoNoConcluir('prestador', ['validoAte' => ''])
+            ->assertSee('Prestador sem prazo (vale até ser encerrado)')
             ->call('concluir', 'liberar')
             ->assertHasNoErrors()
             ->assertSet('feedback.title', 'Entrada liberada');
 
         $autorizacao = AutorizacaoAcesso::query()->sole();
         $this->assertSame('prestador', $autorizacao->tipo);
-        $this->assertSame($fim->format('Y-m-d H:i'), $autorizacao->fim->format('Y-m-d H:i'));
+        $this->assertNull($autorizacao->fim);
+        $this->assertTrue($autorizacao->vigente());
         $this->assertSame('liberado', HistoricoAcesso::query()->sole()->resultado);
+
+        $this->travel(400)->days();
+        app(AutorizacoesAcesso::class)->processarVencimentos();
+        $this->assertSame('ativa', $autorizacao->fresh()->status, 'Sem prazo: a rotina de vencimentos não encerra o prestador.');
+    }
+
+    public function test_outro_novo_liberado_continua_com_o_prazo_escolhido(): void
+    {
+        $fim = now()->addDays(3)->startOfMinute();
+
+        $this->novoNoConcluir('outro', ['validoAte' => $fim->format('Y-m-d\TH:i')])
+            ->call('concluir', 'liberar')
+            ->assertHasNoErrors();
+
+        $this->assertSame($fim->format('Y-m-d H:i'), AutorizacaoAcesso::query()->sole()->fim->format('Y-m-d H:i'));
     }
 
     public function test_salvar_sem_liberar_so_salva_sem_autorizacao_e_sem_facial(): void

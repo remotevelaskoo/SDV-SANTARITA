@@ -180,6 +180,9 @@
 
             <article class="property-section-card">
                 <header><div><h3>Autorizações</h3><p>Turista, visitante e as dadas pelo porteiro, com o prazo.</p></div></header>
+                @if ($autorizacaoEncerrada)
+                    <x-ui.alert variant="success" title="Autorização encerrada">O acesso foi encerrado e a pessoa está sendo removida das faciais.</x-ui.alert>
+                @endif
                 @forelse ($ficha['autorizacoes'] as $autorizacao)
                     <div class="pessoa-ficha__linha">
                         <div>
@@ -187,7 +190,17 @@
                             <small>{{ $autorizacao['periodo'] }}{{ $autorizacao['responsavel'] ? ' · responsável: '.$autorizacao['responsavel'] : '' }}</small>
                         </div>
                         <x-ui.badge :variant="$autorizacao['vigente'] ? 'success' : 'neutral'">{{ $autorizacao['status'] }}</x-ui.badge>
+                        @if ($autorizacao['pode_encerrar'] && $encerrandoAutorizacaoId !== $autorizacao['id'])
+                            <x-ui.button variant="secondary" size="sm" wire:click="iniciarEncerramento('{{ $autorizacao['id'] }}')">Encerrar autorização</x-ui.button>
+                        @endif
                     </div>
+                    @if ($encerrandoAutorizacaoId === $autorizacao['id'])
+                        <form wire:submit="encerrarAutorizacao" class="pessoa-ficha__encerrar">
+                            <x-ui.field id="motivo-encerramento" label="Motivo do encerramento" wire:model="motivoEncerramento" help="Ex.: serviço concluído. A pessoa sai das faciais." :error="$errors->first('motivoEncerramento')" required />
+                            <x-ui.button variant="primary" size="sm" type="submit">Confirmar encerramento</x-ui.button>
+                            <x-ui.button variant="ghost" size="sm" type="button" wire:click="cancelarEncerramento">Cancelar</x-ui.button>
+                        </form>
+                    @endif
                 @empty
                     <p class="pessoa-ficha__vazio">Nenhuma autorização registrada.</p>
                 @endforelse

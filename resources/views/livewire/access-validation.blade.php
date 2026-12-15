@@ -176,7 +176,9 @@
                             <x-ui.field id="quick-responsible" label="Responsável (opcional)" wire:model="quickResponsible" help="Deixe em branco se não houver." :error="$errors->first('quickResponsible')" />
                         @endif
                         <x-ui.field id="quick-property" :label="$quickAccessType === 'visitante' ? 'Código do imóvel' : 'Código do imóvel (opcional)'" wire:model="quickPropertyCode" placeholder="SRA-A-102" :help="match ($quickAccessType) { 'visitante' => 'Imóvel que o visitante vai visitar.', 'turista' => 'Turista não ganha vínculo com imóvel.', default => 'Sem imóvel, nenhum vínculo é criado e o envio à facial depende de uma autorização vigente.' }" :error="$errors->first('quickPropertyCode')" :required="$quickAccessType === 'visitante'" />
-                        @if (in_array($quickAccessType, \App\Models\AutorizacaoAcesso::TIPOS_COM_PRAZO, true))
+                        @if (\App\Models\AutorizacaoAcesso::semPrazo($quickAccessType))
+                            <p class="validation-plate__note">Prestador: sem prazo, vale até ser encerrado na consulta de pessoas.</p>
+                        @elseif (in_array($quickAccessType, \App\Models\AutorizacaoAcesso::TIPOS_COM_PRAZO, true))
                             <x-ui.field id="quick-valido-ate" type="datetime-local" label="Válido até" wire:model.blur="validoAte" :min="now()->format('Y-m-d\TH:i')" :max="now()->addDays(\App\Models\AutorizacaoAcesso::PRAZO_MAXIMO_DIAS)->format('Y-m-d\TH:i')" help="Até quando a facial aceita a pessoa (até {{ \App\Models\AutorizacaoAcesso::PRAZO_MAXIMO_DIAS }} dias). Vale ao tocar em Liberar entrada." :error="$errors->first('validoAte')" />
                         @elseif ($quickAccessType === 'turista')
                             <p class="validation-plate__note">Turista: 24 h a partir do "Liberar entrada".</p>
@@ -399,6 +401,8 @@
                         </x-ui.select>
                         @if ($tipoAtendimento === 'turista')
                             <p class="validation-tipo-acesso__prazo"><x-icon name="clock" /> Turista: autorização de 24 h a partir da liberação.</p>
+                        @elseif (\App\Models\AutorizacaoAcesso::semPrazo($tipoAtendimento))
+                            <p class="validation-tipo-acesso__prazo"><x-icon name="clock" /> Prestador: sem prazo, vale até ser encerrado na consulta de pessoas.</p>
                         @elseif ($tipoAtendimento !== '')
                             <x-ui.field id="valido-ate" type="datetime-local" label="Válido até" wire:model.blur="validoAte" :min="now()->format('Y-m-d\TH:i')" :max="now()->addDays(\App\Models\AutorizacaoAcesso::PRAZO_MAXIMO_DIAS)->format('Y-m-d\TH:i')" help="Data e hora em que a autorização acaba (até {{ \App\Models\AutorizacaoAcesso::PRAZO_MAXIMO_DIAS }} dias)." :error="$errors->first('validoAte')" required />
                         @endif

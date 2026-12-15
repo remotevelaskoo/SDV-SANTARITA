@@ -3340,6 +3340,8 @@ body.has-drawer-open { overflow: hidden; }
 .pessoa-ficha__linha { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; border-top: 1px solid var(--neutral-100, #eef2f7); }
 .pessoa-ficha__linha:first-of-type { border-top: 0; }
 .pessoa-ficha__linha strong, .pessoa-ficha__linha small { display: block; }
+.pessoa-ficha__encerrar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; padding: 0.5rem 1rem 0.85rem; }
+.pessoa-ficha__encerrar .form-field { flex: 1 1 16rem; margin: 0; }
 .pessoa-ficha__linha strong { font-size: 0.72rem; }
 .pessoa-ficha__linha small { color: var(--neutral-600); font-size: 0.6rem; }
 .pessoa-ficha__vazio { margin: 0; padding: 0.8rem 1rem; color: var(--neutral-600); font-size: 0.66rem; }

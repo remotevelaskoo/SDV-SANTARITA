@@ -2,6 +2,8 @@
 
 namespace App\Livewire;
 
+use App\Acesso\Aplicacao\AutorizacoesAcesso;
+use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
 use App\Livewire\Concerns\ConferenciaDadosIdentificacao;
 use App\Models\AutorizacaoAcesso;
 use App\Models\HistoricoAcesso;
@@ -9,6 +11,7 @@ use App\Models\Pessoa;
 use App\Models\PessoaArquivo;
 use App\Models\PessoaContato;
 use App\Models\PessoaDocumento;
+use App\Models\User;
 use App\Models\Veiculo;
 use App\Models\VeiculoVinculo;
 use App\Models\Vinculo;
@@ -107,6 +110,63 @@ class PessoaConsulta extends Component
         $this->cancelarEdicaoIdentificacao();
         $this->dadosIdentificacaoSalvos = false;
         $this->currentPessoaId = null;
+    }
+
+    /** Autorização (sem vínculo) que o operador está encerrando na ficha. */
+    public ?string $encerrandoAutorizacaoId = null;
+
+    public string $motivoEncerramento = '';
+
+    public bool $autorizacaoEncerrada = false;
+
+    public function iniciarEncerramento(string $autorizacaoId): void
+    {
+        $this->resetErrorBag('motivoEncerramento');
+        $this->motivoEncerramento = '';
+        $this->autorizacaoEncerrada = false;
+        $this->encerrandoAutorizacaoId = $autorizacaoId;
+    }
+
+    public function cancelarEncerramento(): void
+    {
+        $this->resetErrorBag('motivoEncerramento');
+        $this->encerrandoAutorizacaoId = null;
+        $this->motivoEncerramento = '';
+    }
+
+    /**
+     * Encerra uma autorização dada pelo porteiro (prestador sem prazo,
+     * visitante, turista ou outro) e revoga a credencial nos terminais.
+     * Autorização de vínculo acaba pelo próprio vínculo, não por aqui.
+     */
+    public function encerrarAutorizacao(AutorizacoesAcesso $autorizacoes): void
+    {
+        $usuario = Auth::user();
+        abort_unless($usuario instanceof User && $usuario->hasPermission('pessoas.gerenciar'), 403);
+        $this->resetErrorBag('motivoEncerramento');
+
+        $autorizacao = AutorizacaoAcesso::query()
+            ->where('pessoa_id', $this->currentPessoaId)
+            ->whereKey($this->encerrandoAutorizacaoId)
+            ->first();
+        if ($autorizacao === null || $autorizacao->tipo === AutorizacaoAcesso::TIPO_VINCULO || ! $autorizacao->vigente()) {
+            $this->addError('motivoEncerramento', 'Esta autorização não pode ser encerrada por aqui.');
+
+            return;
+        }
+
+        try {
+            $autorizacoes->encerrar($autorizacao, $this->motivoEncerramento, $usuario);
+        } catch (RegraIntegracaoViolada $e) {
+            $this->addError('motivoEncerramento', $e->getMessage());
+
+            return;
+        }
+
+        $this->encerrandoAutorizacaoId = null;
+        $this->motivoEncerramento = '';
+        $this->autorizacaoEncerrada = true;
+        unset($this->ficha);
     }
 
     /** Na consulta, corrigir dados exige só a permissão de gerenciar pessoas. */
@@ -229,6 +289,8 @@ class PessoaConsulta extends Component
 
         $autorizacoes = AutorizacaoAcesso::query()->where('pessoa_id', $pessoa->id)->with('imovel')->orderByDesc('inicio')->limit(10)->get()
             ->map(fn (AutorizacaoAcesso $a) => [
+                'id' => $a->id,
+                'pode_encerrar' => $a->vigente() && $a->tipo !== AutorizacaoAcesso::TIPO_VINCULO,
                 'tipo' => match (true) {
                     $a->tipo === AutorizacaoAcesso::TIPO_VINCULO => 'Pelo vínculo',
                     $a->tipo === AutorizacaoAcesso::TIPO_TURISTA => $a->imovel_id ? 'Visitante (24 h)' : 'Turista (24 h)',
