@@ -160,6 +160,7 @@ class ExampleTest extends TestCase
 
     public function test_the_login_renders_the_demo_access(): void
     {
+        config(['acesso.login_demo' => true]);
         $this->withoutVite();
 
         $response = $this->get('/entrar');
@@ -182,8 +183,21 @@ class ExampleTest extends TestCase
             ->assertSee('Identificação ou senha inválida.');
     }
 
+    public function test_the_demo_access_box_is_hidden_by_default(): void
+    {
+        config(['acesso.login_demo' => false]);
+
+        Livewire::test(Login::class)
+            ->assertDontSee('Acesso para testar')
+            ->assertDontSee('sdv2026')
+            ->call('useDemoAccount')
+            ->assertSet('identification', '')
+            ->assertSet('password', '');
+    }
+
     public function test_the_demo_login_opens_the_authorized_home(): void
     {
+        config(['acesso.login_demo' => true]);
         $this->portariaOperator();
 
         Livewire::test(Login::class)

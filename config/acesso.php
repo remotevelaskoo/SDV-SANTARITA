@@ -14,6 +14,10 @@ return [
         'validade_horas' => (int) env('SDV_TURISTA_VALIDADE_HORAS', 24),
     ],
 
+    // Quadro "Acesso para testar" na tela de login (contas demo e senha
+    // padrão). Só para desenvolvimento: em produção fica desligado.
+    'login_demo' => (bool) env('SDV_LOGIN_DEMO', false),
+
     'revogacao' => [
         // Revogação que esgotou as tentativas por falta de comunicação é
         // pedida de novo depois deste intervalo, até o terminal confirmar.
