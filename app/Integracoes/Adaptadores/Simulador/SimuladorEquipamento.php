@@ -61,6 +61,9 @@ class SimuladorEquipamento implements PortaEquipamentoAcesso
     /** @var array<string, CenarioSimulador> equipamento => cenário da captura de imagem */
     private array $cenariosCaptura = [];
 
+    /** @var array<string, array{0: string, 1: string}> equipamento => imagem sintética devolvida na captura (testes) */
+    private array $imagensCaptura = [];
+
     /** PNG 1x1 sintético: o simulador nunca devolve imagem de pessoa. */
     private const IMAGEM_SINTETICA = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
@@ -84,6 +87,12 @@ class SimuladorEquipamento implements PortaEquipamentoAcesso
     public function definirCenarioCaptura(string $equipamentoId, CenarioSimulador $cenario): void
     {
         $this->cenariosCaptura[$equipamentoId] = $cenario;
+    }
+
+    /** Imagem sintética (gerada nos testes, nunca de pessoa real) devolvida pela captura. */
+    public function definirImagemCaptura(string $equipamentoId, string $conteudo, string $tipoMime = 'image/jpeg'): void
+    {
+        $this->imagensCaptura[$equipamentoId] = [$conteudo, $tipoMime];
     }
 
     /** @param  list<Capacidade>  $capacidades */
@@ -123,7 +132,7 @@ class SimuladorEquipamento implements PortaEquipamentoAcesso
     public function reiniciar(): void
     {
         $this->fotos = [];
-        $this->cenarios = $this->capacidades = $this->credenciais = $this->eventos = $this->aberturas = $this->chamadas = $this->cenariosCaptura = [];
+        $this->cenarios = $this->capacidades = $this->credenciais = $this->eventos = $this->aberturas = $this->chamadas = $this->cenariosCaptura = $this->imagensCaptura = [];
     }
 
     // ---- Porta ------------------------------------------------------------
@@ -272,6 +281,12 @@ class SimuladorEquipamento implements PortaEquipamentoAcesso
         $falha = $this->resultadoDeFalha($cenario, $equipamento, Capacidade::CapturarImagem);
         if ($falha !== null) {
             return ImagemCapturada::falha($falha->resultado, (string) $falha->codigo, (string) $falha->mensagem);
+        }
+
+        if (isset($this->imagensCaptura[$equipamento->equipamentoId])) {
+            [$conteudo, $tipoMime] = $this->imagensCaptura[$equipamento->equipamentoId];
+
+            return ImagemCapturada::capturada($conteudo, $tipoMime, new DateTimeImmutable);
         }
 
         return ImagemCapturada::capturada((string) base64_decode(self::IMAGEM_SINTETICA, true), 'image/png', new DateTimeImmutable);

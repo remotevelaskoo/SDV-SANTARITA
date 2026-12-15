@@ -6,6 +6,7 @@ use App\Models\Concerns\BelongsToImplantacao;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -51,6 +52,17 @@ class Posto extends Model
     {
         return $this->belongsToMany(PontoAcesso::class, 'posto_pontos_acesso')
             ->wherePivotNull('ended_at');
+    }
+
+    /**
+     * Terminal facial cuja câmera fotografa as pessoas atendidas neste posto
+     * (pedido do PO de 04/12/2026). Sem ele, a foto é tirada pela webcam.
+     *
+     * @return BelongsTo<Equipamento, $this>
+     */
+    public function facialCaptura(): BelongsTo
+    {
+        return $this->belongsTo(Equipamento::class, 'equipamento_captura_id');
     }
 
     public function ativo(): bool

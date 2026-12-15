@@ -105,6 +105,22 @@
                 </div>
             @endif
 
+            <div class="postos-gestao__facial">
+                @if ($podeGerenciar)
+                    <div class="equipamento-management-acoes">
+                        <x-ui.select id="facial-captura-{{ $posto->id }}" label="Facial de captura da foto" wire:model="facialEscolhida.{{ $posto->id }}" help="A foto das pessoas atendidas neste posto é tirada pela câmera desta facial. Sem facial, usa a webcam.">
+                            <option value="">Nenhuma (usar webcam)</option>
+                            @foreach ($faciais as $facial)
+                                <option value="{{ $facial->id }}">{{ $facial->nome }} ({{ $facial->endereco_rede }})</option>
+                            @endforeach
+                        </x-ui.select>
+                        <x-ui.button variant="secondary" size="sm" wire:click="definirFacialCaptura('{{ $posto->id }}')">Salvar facial</x-ui.button>
+                    </div>
+                @else
+                    <p><strong>Facial de captura:</strong> {{ $posto->facialCaptura?->nome ?? 'nenhuma (webcam)' }}</p>
+                @endif
+            </div>
+
             <details class="postos-gestao__pontos">
                 <summary>Pontos de acesso atendidos ({{ $posto->pontosVigentes->count() }})</summary>
                 <ul class="equipamento-management-historico">
