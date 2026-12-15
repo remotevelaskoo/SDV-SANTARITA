@@ -27,6 +27,7 @@ trait RespostasIsapi
             '*/ISAPI/AccessControl/UserInfo/SetUp*' => Http::response($this->jsonStatus(1), 200),
             '*/ISAPI/AccessControl/UserInfo/Delete*' => Http::response($this->jsonStatus(1), 200),
             '*/ISAPI/AccessControl/UserInfo/Search*' => Http::response(['UserInfoSearch' => ['responseStatusStrg' => 'NO MATCH', 'numOfMatches' => 0, 'totalMatches' => 0]], 200),
+            '*/ISAPI/AccessControl/AcsEvent*' => Http::response(['AcsEvent' => ['searchID' => 'x', 'responseStatusStrg' => 'NO MATCH', 'numOfMatches' => 0, 'totalMatches' => 0]], 200),
         ], $sobrescrever));
     }
 

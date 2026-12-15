@@ -41,8 +41,9 @@ class HikvisionContratoTest extends ContratoPortaEquipamentoTestCase
                 'sincronizar_credencial' => 'homologada',
                 'consultar_sincronizacao' => 'homologada',
                 'revogar_credencial' => 'homologada',
-                // Registrar estado executável não habilita o que o adaptador não implementa.
                 'coletar_eventos' => 'homologada',
+                // Registrar estado executável não habilita o que o adaptador não implementa.
+                'gerenciar_pessoas' => 'homologada',
                 'credencial_facial' => 'bloqueada',
             ],
         ]]);
@@ -93,10 +94,10 @@ class HikvisionContratoTest extends ContratoPortaEquipamentoTestCase
         $this->assertSame(self::FIRMWARE, $capacidades->firmwareVersao);
         $this->assertEqualsCanonicalizing(
             [Capacidade::TestarConexao, Capacidade::ConsultarInformacoes, Capacidade::ConsultarCapacidades, Capacidade::CapturarImagem, Capacidade::AberturaRemota,
-                Capacidade::SincronizarCredencial, Capacidade::ConsultarSincronizacao, Capacidade::RevogarCredencial],
+                Capacidade::SincronizarCredencial, Capacidade::ConsultarSincronizacao, Capacidade::RevogarCredencial, Capacidade::ColetarEventos],
             $capacidades->suportadas,
         );
-        $this->assertFalse($capacidades->suporta(Capacidade::ColetarEventos), 'Perfil não habilita capacidade não implementada.');
+        $this->assertFalse($capacidades->suporta(Capacidade::GerenciarPessoas), 'Perfil não habilita capacidade não implementada.');
     }
 
     public function test_matriz_tem_estado_independente_por_capacidade(): void
@@ -108,7 +109,7 @@ class HikvisionContratoTest extends ContratoPortaEquipamentoTestCase
         $this->assertSame(EstadoHomologacao::Homologada, $capacidades->estado(Capacidade::SincronizarCredencial));
         $this->assertSame(EstadoHomologacao::Detectada, $capacidades->estado(Capacidade::ValidadeNativa));
         $this->assertSame(EstadoHomologacao::Detectada, $capacidades->estado(Capacidade::GerenciarPessoas));
-        $this->assertSame(EstadoHomologacao::Detectada, $capacidades->estado(Capacidade::ColetarEventos));
+        $this->assertSame(EstadoHomologacao::Homologada, $capacidades->estado(Capacidade::ColetarEventos));
         $this->assertSame(EstadoHomologacao::Bloqueada, $capacidades->estado(Capacidade::CredencialFacial));
         $this->assertSame(EstadoHomologacao::NaoImplementada, $capacidades->estado(Capacidade::ConsultarResultadoComando));
     }
@@ -367,6 +368,63 @@ class HikvisionContratoTest extends ContratoPortaEquipamentoTestCase
 
         $png = new FotoFacialParaEnviar((string) Str::uuid7(), 'v', "\x89PNG".str_repeat('x', 32), 'image/png');
         $this->assertSame('foto_formato_invalido', $this->adaptador()->enviarFotoFacial($this->contexto(), $png)->codigo);
+    }
+
+    /** @param  list<array<string, mixed>>  $itens */
+    private function paginaEventos(array $itens, string $status = 'OK'): array
+    {
+        return ['AcsEvent' => ['searchID' => 'x', 'responseStatusStrg' => $status, 'numOfMatches' => count($itens), 'totalMatches' => 99, 'InfoList' => $itens]];
+    }
+
+    public function test_coleta_passagens_paginadas_traduz_resultado_e_ignora_eventos_de_porta(): void
+    {
+        $employeeNo = str_replace('-', '', (string) Str::uuid7());
+        $this->terminal(['*/ISAPI/AccessControl/AcsEvent*' => Http::sequence()
+            ->push($this->paginaEventos([
+                ['major' => 5, 'minor' => 75, 'time' => '2026-12-15T08:00:01-03:00', 'employeeNoString' => $employeeNo, 'name' => 'Nome no terminal', 'currentVerifyMode' => 'face', 'doorNo' => 1, 'serialNo' => 10, 'pictureURL' => 'http://x/foto.jpg'],
+                ['major' => 5, 'minor' => 21, 'time' => '2026-12-15T08:00:02-03:00', 'doorNo' => 1, 'serialNo' => 11],
+            ], 'MORE'))
+            ->push($this->paginaEventos([
+                ['major' => 5, 'minor' => 76, 'time' => '2026-12-15T08:05:00-03:00', 'currentVerifyMode' => 'face', 'serialNo' => 12],
+                ['major' => 5, 'minor' => 75, 'serialNo' => 13],
+            ]))]);
+
+        $resultado = $this->adaptador()->coletarEventos($this->contexto(), '2026-12-15T07:00:00-03:00');
+
+        $this->assertSame(ResultadoEquipamento::Confirmado, $resultado->resultado);
+        $this->assertCount(2, $resultado->eventos, 'Evento só de porta fica de fora.');
+        $this->assertSame(1, $resultado->descartadosInvalidos, 'Item sem hora é descartado.');
+        [$liberado, $negado] = $resultado->eventos;
+        $this->assertSame('liberado', $liberado->resultado);
+        $this->assertSame($employeeNo, $liberado->referenciaCredencialExterna);
+        $this->assertSame('passagem', $liberado->tipo);
+        $this->assertSame('10@2026-12-15T08:00:01-03:00', $liberado->idExterno);
+        $this->assertArrayNotHasKey('name', $liberado->dados);
+        $this->assertStringNotContainsString('foto.jpg', json_encode($liberado->dados));
+        $this->assertSame('negado', $negado->resultado);
+        $this->assertNull($negado->referenciaCredencialExterna, 'Rosto não reconhecido não tem pessoa.');
+        $this->assertSame('2026-12-15T08:05:00-03:00', $resultado->cursor);
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/ISAPI/AccessControl/AcsEvent?format=json') && $r->method() === 'POST'
+            && $r['AcsEventCond']['major'] === 5 && $r['AcsEventCond']['searchResultPosition'] === 2
+            && $r['AcsEventCond']['startTime'] === '2026-12-15T07:00:00-03:00');
+    }
+
+    public function test_coleta_sem_eventos_mantem_cursor_e_falha_nao_avanca(): void
+    {
+        $vazio = $this->adaptador()->coletarEventos($this->contexto(), '2026-12-15T07:00:00-03:00');
+        $this->assertSame(ResultadoEquipamento::Confirmado, $vazio->resultado);
+        $this->assertSame('2026-12-15T07:00:00-03:00', $vazio->cursor);
+
+        $this->terminal(['*/ISAPI/AccessControl/AcsEvent*' => Http::response(['outro' => true], 200)]);
+        $invalida = $this->adaptador()->coletarEventos($this->contexto(), '2026-12-15T07:00:00-03:00');
+        $this->assertSame(ResultadoEquipamento::FalhaTecnica, $invalida->resultado);
+        $this->assertSame('2026-12-15T07:00:00-03:00', $invalida->cursor);
+
+        config(['integracoes.hikvision.perfis_homologados.'.self::FIRMWARE.'.coletar_eventos' => 'detectada']);
+        $this->terminal();
+        $this->assertSame(ResultadoEquipamento::CapacidadeAusente, $this->adaptador()->coletarEventos($this->contexto(), null)->resultado);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'AcsEvent'));
     }
 
     /** @param  array<string, mixed>  $sobrescrever */

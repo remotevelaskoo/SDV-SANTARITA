@@ -19,6 +19,7 @@ class Navigation
                 ['label' => 'Validação de entrada', 'icon' => 'shield', 'route' => 'validation'],
                 ['label' => 'Pré-cadastros', 'icon' => 'badge-check', 'route' => 'pre-registrations'],
                 ['label' => 'Entradas e saídas', 'icon' => 'door', 'route' => 'access-history'],
+                ['label' => 'Passagens nas faciais', 'icon' => 'camera', 'route' => 'passagens-faciais'],
                 ['label' => 'Caixa', 'icon' => 'clipboard', 'route' => 'cash-register'],
                 ['label' => 'Fechamentos de caixa', 'icon' => 'file', 'route' => 'cash-register.closings'],
                 ['label' => 'Encomendas', 'icon' => 'package', 'route' => 'packages'],

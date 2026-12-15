@@ -85,7 +85,10 @@ class ProcessadorOperacoes
                 ->where('operacao_integracao_id', $operacao->id)
                 ->update(['resultado_tecnico' => $operacao->resultadoTecnico()]);
             $this->registrarOcorrencia($operacao, $resultado, $latencia);
-            $this->auditar($operacao, $resultado, $latencia);
+            if ($operacao->origem !== ColetaPassagensTerminais::ORIGEM) {
+                // Leitura periódica sem ator: a ocorrência já guarda o rastro técnico.
+                $this->auditar($operacao, $resultado, $latencia);
+            }
         });
 
         return $operacao->refresh();
@@ -544,6 +547,8 @@ class ProcessadorOperacoes
 
         $estadoOutbox = match (true) {
             $vaiRepetir => EstadoOutbox::FalhaTemporaria,
+            // Coleta periódica de passagens: a próxima coleta é a retentativa.
+            $operacao->origem === ColetaPassagensTerminais::ORIGEM => EstadoOutbox::Processado,
             // Diagnóstico manual de tentativa única: a falha é o próprio resultado do teste.
             in_array($estado, [ResultadoEquipamento::FalhaTecnica, ResultadoEquipamento::Indisponivel], true)
                 && $operacao->operacao->permiteRetentativaAutomatica()

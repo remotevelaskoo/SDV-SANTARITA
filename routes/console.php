@@ -27,3 +27,10 @@ Schedule::command('pre-cadastro:sincronizar-nuvem')
 Schedule::command('gestao:publicar-metricas')
     ->everyFiveMinutes()->withoutOverlapping(10)
     ->when(fn () => (bool) config('pre_cadastro_nuvem.gestao_enabled'));
+
+// Histórico de passagens nas faciais: lê os eventos de cada terminal ativo.
+// Intervalo em SDV_INTEGRACAO_COLETA_EVENTOS_MINUTOS (padrão 2; 0 desliga).
+Schedule::command('integracoes:coletar-passagens')
+    ->cron('*/'.max(1, (int) config('integracoes.coleta_eventos_minutos')).' * * * *')
+    ->withoutOverlapping(10)
+    ->when(fn () => (int) config('integracoes.coleta_eventos_minutos') > 0);

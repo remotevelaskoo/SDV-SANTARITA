@@ -7,6 +7,7 @@ use App\Integracoes\Dominio\Dados\CapacidadesDeclaradas;
 use App\Integracoes\Dominio\Dados\ComandoAbertura;
 use App\Integracoes\Dominio\Dados\ContextoEquipamento;
 use App\Integracoes\Dominio\Dados\CredencialParaSincronizar;
+use App\Integracoes\Dominio\Dados\EventoEquipamento;
 use App\Integracoes\Dominio\Dados\FotoFacialParaEnviar;
 use App\Integracoes\Dominio\Dados\ImagemCapturada;
 use App\Integracoes\Dominio\Dados\ResultadoColetaEventos;
@@ -36,6 +37,14 @@ use SimpleXMLElement;
  * Os quatro últimos foram validados em bancada em 25/10/2026 (AJ-006, docs/020
  * §9) com usuário fictício, sem foto: gravar, alterar, consultar e remover,
  * com o período de validade devolvido igual ao enviado.
+ *
+ * Passagens registradas no terminal (histórico de acesso), leitura apenas:
+ * - POST /ISAPI/AccessControl/AcsEvent?format=json      busca de eventos com
+ *   `AcsEventCond` (searchID, searchResultPosition, maxResults, major, minor,
+ *   startTime, endTime). O terminal declara `isSupportAcsEvent=true` em
+ *   AccessControl/capabilities (docs/016 §3). Resposta em `AcsEvent` com
+ *   responseStatusStrg (OK, MORE, NO MATCH), numOfMatches e InfoList.
+ *   Formato do guia oficial ISAPI "Access Control on Person" (tpp.hikvision.com).
  *
  * Foto da pessoa (AJ-010, ADR-013 1.1.0), implementada e AINDA NÃO validada
  * em bancada:
@@ -85,6 +94,31 @@ class HikvisionIsapiAdaptador implements PortaEquipamentoAcesso
 
     public const CAMINHO_FACE_APLICAR = '/ISAPI/Intelligent/FDLib/FDSetUp?format=json';
 
+    public const CAMINHO_EVENTOS = '/ISAPI/AccessControl/AcsEvent?format=json';
+
+    /** MAJOR_EVENT: autenticação e porta. */
+    private const EVENTO_MAJOR = 5;
+
+    /** Eventos por página pedidos ao terminal e páginas por coleta. */
+    private const EVENTOS_POR_PAGINA = 30;
+
+    private const PAGINAS_POR_COLETA = 10;
+
+    /** Sem cursor, a primeira coleta volta até este número de horas. */
+    private const HORAS_PRIMEIRA_COLETA = 72;
+
+    /**
+     * Minor (com major 5) das passagens. Liberado = verificação aceita; negado =
+     * pessoa sem direito, fora do período, vencida, desconhecida ou rosto não
+     * reconhecido. Eventos só de porta (abrir/fechar, botão, campainha) não são
+     * passagens de pessoa e ficam de fora. Outros minors entram como "outro".
+     */
+    private const MINOR_LIBERADO = [1, 2, 38, 75, 77, 101];
+
+    private const MINOR_NEGADO = [3, 6, 7, 8, 9, 39, 76, 102];
+
+    private const MINOR_SO_PORTA = [21, 22, 23, 24, 25, 26, 27, 28, 37];
+
     /** Biblioteca facial padrão do terminal de controle de acesso (lista de permitidos). */
     private const BIBLIOTECA_FACIAL = ['faceLibType' => 'blackFD', 'FDID' => '1'];
 
@@ -107,6 +141,7 @@ class HikvisionIsapiAdaptador implements PortaEquipamentoAcesso
         Capacidade::ValidadeNativa,
         // Só executa quando o perfil do firmware deixar de marcá-la como bloqueada.
         Capacidade::CredencialFacial,
+        Capacidade::ColetarEventos,
     ];
 
     /** Indicador em AccessControl/capabilities que o terminal usa para cada capacidade. */
@@ -387,11 +422,81 @@ class HikvisionIsapiAdaptador implements PortaEquipamentoAcesso
         ], fn ($v) => $v !== null));
     }
 
+    /**
+     * Lê as passagens gravadas no terminal desde o cursor (instante do último
+     * evento já lido, no fuso do terminal). Repete o mesmo segundo do cursor
+     * de propósito: a deduplicação pelo identificador do evento descarta o
+     * que já foi lido. Só leitura; nada muda no terminal.
+     */
     public function coletarEventos(ContextoEquipamento $equipamento, ?string $cursor): ResultadoColetaEventos
     {
+        if (($motivo = $this->ausencia(Capacidade::ColetarEventos, $equipamento)) !== null) {
+            return new ResultadoColetaEventos(ResultadoEquipamento::CapacidadeAusente, mensagem: Capacidade::ColetarEventos->value.': '.$motivo, cursor: $cursor);
+        }
+
+        try {
+            $fuso = (new DateTimeImmutable)->getTimezone();
+            $agora = new DateTimeImmutable('now', $fuso);
+            $inicio = $this->instanteCursor($cursor) ?? $agora->modify('-'.self::HORAS_PRIMEIRA_COLETA.' hours');
+            // Folga no fim: relógio do terminal até a tolerância à frente do servidor.
+            $fim = $agora->modify('+'.max(60, (int) config('integracoes.tolerancia_relogio_segundos', 120)).' seconds');
+            $busca = substr(hash('sha256', $equipamento->correlationId.$inicio->format(DATE_ATOM)), 0, 16);
+
+            $eventos = [];
+            $invalidos = 0;
+            $ultimo = $this->instanteCursor($cursor);
+            $posicao = 0;
+
+            for ($pagina = 0; $pagina < self::PAGINAS_POR_COLETA; $pagina++) {
+                $resposta = $this->cliente->json($this->cliente->postJson($equipamento, self::CAMINHO_EVENTOS, ['AcsEventCond' => [
+                    'searchID' => $busca,
+                    'searchResultPosition' => $posicao,
+                    'maxResults' => self::EVENTOS_POR_PAGINA,
+                    'major' => self::EVENTO_MAJOR,
+                    'minor' => 0,
+                    'startTime' => $inicio->setTimezone($fuso)->format('Y-m-d\TH:i:sP'),
+                    'endTime' => $fim->setTimezone($fuso)->format('Y-m-d\TH:i:sP'),
+                ]]));
+
+                $bloco = $resposta['AcsEvent'] ?? null;
+                if (! is_array($bloco) || ! isset($bloco['responseStatusStrg'])) {
+                    throw new FalhaIsapi(ResultadoEquipamento::FalhaTecnica, 'resposta_invalida', 'O terminal respondeu à busca de eventos fora do formato esperado.');
+                }
+
+                $lista = is_array($bloco['InfoList'] ?? null) ? array_values($bloco['InfoList']) : [];
+                foreach ($lista as $bruto) {
+                    $evento = is_array($bruto) ? $this->traduzirEvento($bruto) : null;
+                    if ($evento === false) {
+                        continue; // evento só de porta, não é passagem
+                    }
+                    if ($evento === null) {
+                        $invalidos++;
+
+                        continue;
+                    }
+                    $eventos[] = $evento;
+                    if ($evento->ocorridoEm !== null && ($ultimo === null || $evento->ocorridoEm > $ultimo)) {
+                        $ultimo = $evento->ocorridoEm;
+                    }
+                }
+
+                $status = strtoupper(trim((string) $bloco['responseStatusStrg']));
+                $quantidade = isset($bloco['numOfMatches']) && is_numeric($bloco['numOfMatches']) ? (int) $bloco['numOfMatches'] : count($lista);
+                if ($status !== 'MORE' || $quantidade <= 0) {
+                    break;
+                }
+                $posicao += $quantidade;
+            }
+        } catch (FalhaIsapi $e) {
+            return new ResultadoColetaEventos($e->resultado, cursor: $cursor, mensagem: $e->getMessage());
+        }
+
         return new ResultadoColetaEventos(
-            ResultadoEquipamento::CapacidadeAusente,
-            mensagem: Capacidade::ColetarEventos->value.': fora do escopo da primeira integração',
+            ResultadoEquipamento::Confirmado,
+            $eventos,
+            $ultimo?->format(DATE_ATOM) ?? $cursor,
+            $invalidos,
+            sprintf('%d passagem(ns) lida(s) do terminal.', count($eventos)),
         );
     }
 
@@ -401,6 +506,58 @@ class HikvisionIsapiAdaptador implements PortaEquipamentoAcesso
     }
 
     // ---- Internos ---------------------------------------------------------
+
+    private function instanteCursor(?string $cursor): ?DateTimeImmutable
+    {
+        if ($cursor === null || $cursor === '') {
+            return null;
+        }
+
+        return DateTimeImmutable::createFromFormat(DATE_ATOM, $cursor) ?: null;
+    }
+
+    /**
+     * Traduz um item de AcsEvent.InfoList. Devolve false para evento só de
+     * porta e null para item fora do formato (sem serialNo ou sem hora).
+     * Nome, foto (pictureURL) e cartão do terminal não são guardados: a pessoa
+     * é identificada pelo employeeNo, que o próprio SDV gravou.
+     *
+     * @param  array<string, mixed>  $bruto
+     */
+    private function traduzirEvento(array $bruto): EventoEquipamento|false|null
+    {
+        $minor = isset($bruto['minor']) && is_numeric($bruto['minor']) ? (int) $bruto['minor'] : null;
+        if ($minor !== null && in_array($minor, self::MINOR_SO_PORTA, true)) {
+            return false;
+        }
+
+        $serial = $bruto['serialNo'] ?? null;
+        $hora = is_string($bruto['time'] ?? null) ? DateTimeImmutable::createFromFormat(DATE_ATOM, trim($bruto['time'])) : false;
+        if (! is_scalar($serial) || trim((string) $serial) === '' || $hora === false || $minor === null) {
+            return null;
+        }
+
+        $pessoa = $this->texto((string) ($bruto['employeeNoString'] ?? $bruto['employeeNo'] ?? ''));
+
+        return new EventoEquipamento(
+            // O serial do terminal pode recomeçar ao encher a memória: a hora desambigua.
+            idExterno: mb_substr(trim((string) $serial).'@'.$hora->format(DATE_ATOM), 0, 190),
+            tipo: 'passagem',
+            ocorridoEm: $hora,
+            resultado: match (true) {
+                in_array($minor, self::MINOR_LIBERADO, true) => 'liberado',
+                in_array($minor, self::MINOR_NEGADO, true) => 'negado',
+                default => 'outro',
+            },
+            referenciaCredencialExterna: $pessoa,
+            dados: array_filter([
+                'codigo_evento' => $minor,
+                'modo_verificacao' => $this->texto((string) ($bruto['currentVerifyMode'] ?? '')),
+                'porta' => isset($bruto['doorNo']) && is_numeric($bruto['doorNo']) ? (int) $bruto['doorNo'] : null,
+                'serial' => (string) $serial,
+            ], fn ($v) => $v !== null),
+        );
+    }
 
     /**
      * Identificador do usuário no terminal, derivado do UUID interno da
