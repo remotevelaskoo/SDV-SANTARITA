@@ -96,17 +96,19 @@ class PreCadastroCriaPessoaTest extends TestCase
         $this->assertSame('Gabriel Antigo', $existente->fresh()->nome, 'Nada é sobrescrito.');
     }
 
-    public function test_so_turista_pode_ser_aprovado(): void
+    public function test_visitante_e_aprovado_sem_criar_pessoa(): void
     {
+        // PO, 15/12/2026: visitante, prestador e morador também são aprovados, mas a pessoa
+        // só nasce no cadastro rápido da Validação ("Salvar e enviar para a facial").
         $registro = PreRegistration::factory()->visitor()->create(['document' => '529.982.247-25']);
 
         Livewire::actingAs($this->operador('pre-registro.analisar', 'pre-registro.aprovar'))
             ->test(PreRegistrationReview::class, ['preRegistration' => $registro->id])
-            ->assertSee('Não pode ser aprovado assim')
+            ->assertDontSee('Não pode ser aprovado assim')
             ->call('approve')
-            ->assertHasErrors('state');
+            ->assertHasNoErrors();
 
-        $this->assertNotSame('aprovado', $registro->fresh()->status);
+        $this->assertSame('aprovado', $registro->fresh()->status);
         $this->assertSame(0, Pessoa::query()->count());
     }
 

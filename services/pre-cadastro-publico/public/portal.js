@@ -20,13 +20,13 @@ const camera = new CameraSession((constraints) =>
 let cameraCategory = null;
 let cameraSequence = 0;
 let submitting = false;
-let catalog = { visitante: [], prestador: [] };
+let catalog = { visitante: [], prestador: [], morador: [] };
 function destinationOptions() {
     const select = form.elements.destinationProperty;
     const type = form.elements.accessType.value;
     const current = select.value;
     const labels = catalog[type] || [];
-    select.replaceChildren(new Option("Selecione o imóvel", ""));
+    select.replaceChildren(new Option("Selecione o endereço", ""));
     for (const label of labels) select.append(new Option(label, label));
     select.value = labels.includes(current) ? current : "";
     $("#destino-vazio").hidden = type === "turista" || labels.length > 0;
@@ -138,7 +138,8 @@ cameraCapture.addEventListener("click", async () => {
         invalidateAttempt();
         preview(category, file);
         conditionals();
-        if (form.querySelector(".is-pendente")) marcarPendencias(imagensPendentes());
+        if (form.querySelector(".is-pendente"))
+            marcarPendencias(imagensPendentes());
         closeCamera();
         $("#resultado").textContent =
             "Foto capturada. Confira a prévia; você pode abrir a câmera novamente para refazer.";
@@ -172,7 +173,16 @@ async function api(body) {
 let destinationType = null;
 function conditionals() {
     const type = form.elements.accessType.value;
-    $("#destino").hidden = type === "turista";
+    const turista = type === "turista";
+    $("#destino").hidden = turista;
+    // Turista (PO, 15/12/2026): só nome, CPF, documento e selfie para o cadastro na facial.
+    // Data da visita e endereço também não existem no link de moradores.
+    const morador = type === "morador";
+    $("#data-visita").hidden = turista || morador;
+    form.elements.visitDate.required = !turista && !morador;
+    $("#endereco-residencial").hidden = turista || morador;
+    $("#secao-veiculo").hidden = turista;
+    if (turista) form.elements.hasVehicle.checked = false;
     if (destinationType !== type) {
         destinationType = type;
         destinationOptions();
@@ -274,7 +284,8 @@ function marcarPendencias(pendentes) {
     }
 }
 form.addEventListener("change", () => {
-    if (form.querySelector(".is-pendente")) marcarPendencias(imagensPendentes());
+    if (form.querySelector(".is-pendente"))
+        marcarPendencias(imagensPendentes());
 });
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -388,7 +399,16 @@ try {
     const config = await api();
     $("#condominio").textContent = config.name;
     $("#privacidade").textContent = config.privacy;
-    catalog = config.destinations;
+    catalog = { morador: [], ...config.destinations };
+    if (config.link === "morador") {
+        // Link de moradores: tipo fixo, endereço obrigatório, sem data de visita.
+        form.elements.accessType.replaceChildren(
+            new Option("Morador", "morador"),
+        );
+        $("#destino-rotulo").textContent = "Seu endereço no condomínio";
+        document.title = "Pré-cadastro de morador · SDV One";
+        $(".badge").textContent = "Pré-cadastro de morador";
+    }
     form.elements.visitDate.min = config.visitWindow.min;
     form.elements.visitDate.max = config.visitWindow.max;
     form.elements.visitDate.value ||= config.visitWindow.min;

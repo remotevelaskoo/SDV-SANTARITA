@@ -80,4 +80,22 @@ class PreCadastroDivulgacaoTest extends TestCase
         $this->actingAs($this->operador('validacao.registrar'));
         $this->get(route('pre-registrations.share'))->assertRedirect(route('home'));
     }
+
+    public function test_cartaz_de_moradores_usa_o_link_proprio(): void
+    {
+        $moradores = 'https://portal.example.test/#convite=moradores0123456789abcdefghijklmnopq';
+        config(['pre_cadastro_nuvem.link_publico' => self::LINK, 'pre_cadastro_nuvem.link_moradores' => $moradores]);
+        $this->actingAs($this->operador('pre-registro.analisar'));
+        $this->get(route('pre-registrations.share', ['para' => 'moradores']))
+            ->assertOk()
+            ->assertSee('Pré-cadastro de morador')
+            ->assertSee('escolha o seu endereço no condomínio')
+            ->assertSee($moradores)
+            ->assertDontSee(self::LINK);
+
+        config(['pre_cadastro_nuvem.link_moradores' => null]);
+        $this->get(route('pre-registrations.share', ['para' => 'moradores']))
+            ->assertOk()
+            ->assertSee('SDV_PRE_CADASTRO_LINK_MORADORES');
+    }
 }

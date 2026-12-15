@@ -31,6 +31,19 @@ export function configuration(env = process.env) {
         "Portal aguardando configuração.",
         503,
     );
+    // Link de moradores (PO 15/12/2026): convite próprio, opcional e diferente dos demais.
+    const moradorInvite = env.PORTAL_INVITE_SECRET_MORADOR || null;
+    check(
+        moradorInvite === null ||
+            (moradorInvite.length >= 32 &&
+                ![
+                    env.PORTAL_INVITE_SECRET,
+                    env.PORTAL_NODE_SECRET,
+                    env.PORTAL_RATE_SECRET,
+                ].includes(moradorInvite)),
+        "Portal aguardando configuração.",
+        503,
+    );
     check(
         env.PORTAL_PRIVACY_TEXT?.trim(),
         "Portal aguardando aviso de privacidade.",
@@ -43,6 +56,7 @@ export function configuration(env = process.env) {
         tenant: env.PORTAL_IMPLANTACAO_ID,
         bucket: env.PORTAL_BUCKET || "pre-cadastro-privado",
         invite: env.PORTAL_INVITE_SECRET,
+        inviteMorador: moradorInvite,
         node: env.PORTAL_NODE_SECRET,
         rateSecret: env.PORTAL_RATE_SECRET,
         name: env.PORTAL_NAME || "Santa Rita",
@@ -50,7 +64,7 @@ export function configuration(env = process.env) {
     };
 }
 // Catálogo publicado pelo sistema local (imóveis ativos e responsável principal).
-// Sem catálogo sincronizado, visitante e prestador ficam indisponíveis.
+// Sem catálogo sincronizado, visitante, prestador e morador ficam indisponíveis.
 export async function catalog(ctx) {
     const item = await result(
         ctx.client

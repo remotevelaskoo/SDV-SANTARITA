@@ -47,7 +47,7 @@ class CatalogoDestinos
     {
         return match ($tipoAcesso) {
             'visitante' => array_values(array_map(fn ($item) => $item['label'], array_filter($this->itens(), fn ($item) => $item['responsible'] !== null))),
-            'prestador' => array_map(fn ($item) => $item['label'], $this->itens()),
+            'prestador', 'morador' => array_map(fn ($item) => $item['label'], $this->itens()),
             default => [],
         };
     }

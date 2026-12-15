@@ -829,7 +829,7 @@ class ExampleTest extends TestCase
             ->assertOk()
             ->assertSee('Conferência visual protegida')
             ->assertSee('Aprovar pré-cadastro')
-            ->assertSee('Aprovar cria o cadastro da pessoa (só turista, por enquanto).');
+            ->assertSee('Aprovar não cria acesso.');
     }
 
     public function test_the_pre_registration_queue_records_each_demo_decision(): void

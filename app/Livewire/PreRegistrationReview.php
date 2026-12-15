@@ -213,12 +213,18 @@ class PreRegistrationReview extends Component
             return false;
         }
 
-        // Pedido do PO de 13/11/2026: só turista, e a aprovação cria a pessoa.
-        $impedimento = PessoaDoPreCadastro::impedimento($this->record());
+        // Turista: a aprovação cria a pessoa (PO, 13/11/2026). Visitante, prestador e
+        // morador (PO, 15/12/2026): só aprova; o cadastro rápido da Validação faz o resto.
+        $record = $this->record();
+        $impedimento = PessoaDoPreCadastro::impedimento($record);
         if ($impedimento !== null) {
             $this->addError('state', $impedimento);
 
             return false;
+        }
+
+        if (! PessoaDoPreCadastro::criaPessoaNaAprovacao($record)) {
+            return $this->transitionStatus('aprovado', 'Aprovação registrada pela portaria.');
         }
 
         $servico = app(PessoaDoPreCadastro::class);
@@ -385,6 +391,8 @@ class PreRegistrationReview extends Component
 
         if ($record->access_type === 'visitante') {
             $rules['editDestinationProperty'] = ['required', Rule::in(app(CatalogoDestinos::class)->opcoes('visitante'))];
+        } elseif ($record->access_type === 'morador') {
+            $rules['editDestinationProperty'] = ['required', Rule::in(app(CatalogoDestinos::class)->opcoes('morador'))];
         } elseif ($record->access_type === 'prestador') {
             $rules['editDestinationLabel'] = ['required', 'string', 'max:120'];
         }
@@ -551,6 +559,10 @@ class PreRegistrationReview extends Component
             $record->destination_property = $this->editDestinationProperty;
             $record->destination_label = $this->editDestinationProperty;
             $record->responsible_name = $responsible;
+        } elseif ($record->access_type === 'morador') {
+            $this->diffAndQueue($changes, 'destination_property', 'Endereço', $record->destination_property, $this->editDestinationProperty);
+            $record->destination_property = $this->editDestinationProperty;
+            $record->destination_label = $this->editDestinationProperty;
         } elseif ($record->access_type === 'prestador') {
             $this->diffAndQueue($changes, 'destination_label', 'Destino', $record->destination_label, $this->editDestinationLabel);
             // Prestador não tem responsável (revisão do PO de 08/11/2026).

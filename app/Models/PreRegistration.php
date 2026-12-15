@@ -25,7 +25,8 @@ class PreRegistration extends Model
 {
     use BelongsToImplantacao, HasFactory, HasUuids;
 
-    public const ACCESS_TYPES = ['turista', 'visitante', 'prestador'];
+    /** Morador chega pelo link de moradores do portal público (PO, 15/12/2026). */
+    public const ACCESS_TYPES = ['turista', 'visitante', 'prestador', 'morador'];
 
     public const STATUSES = ['aguardando', 'aprovado', 'rejeitado', 'correcao'];
 
@@ -77,7 +78,7 @@ class PreRegistration extends Model
 
     public function requiresProperty(): bool
     {
-        return $this->access_type === 'visitante';
+        return in_array($this->access_type, ['visitante', 'morador'], true);
     }
 
     public function periodLabel(): string

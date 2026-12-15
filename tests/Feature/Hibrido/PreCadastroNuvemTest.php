@@ -183,6 +183,25 @@ class PreCadastroNuvemTest extends TestCase
         $this->assertDatabaseCount('autorizacoes_acesso', 0);
     }
 
+    public function test_morador_do_link_de_moradores_exige_endereco_e_fica_30_dias_aguardando(): void
+    {
+        // PO, 15/12/2026: link de moradores, endereço obrigatório, sem data de visita.
+        $this->item['dados']['access_type'] = 'morador';
+        $this->cloud();
+        $this->assertSame(1, app(PreCadastroNuvem::class)->sincronizar()['falhas']);
+        $this->assertDatabaseCount('pre_registrations', 0);
+        $this->item['dados']['destination_property'] = 'Imóvel de teste';
+        $this->item['dados']['destination_label'] = 'Imóvel de teste';
+        $this->assertSame(0, app(PreCadastroNuvem::class)->sincronizar()['falhas']);
+        $record = PreRegistration::query()->sole();
+        $this->assertSame('morador', $record->access_type);
+        $this->assertSame('Imóvel de teste', $record->destination_property);
+        $this->assertNull($record->responsible_name);
+        $this->assertTrue($record->period_end->equalTo($record->period_start->copy()->addDays(30)));
+        $this->assertDatabaseCount('pessoas', 0);
+        $this->assertDatabaseCount('autorizacoes_acesso', 0);
+    }
+
     public function test_desligado_por_configuracao_nao_envia_requisicoes(): void
     {
         config(['pre_cadastro_nuvem.enabled' => false]);

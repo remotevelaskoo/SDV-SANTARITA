@@ -67,7 +67,18 @@ export function visitWindow(now = new Date()) {
     const today = localDate(now);
     return { min: today, max: addDays(today, VISIT_MAX_DAYS) };
 }
-export function normalize(input, destinations = [], now = new Date()) {
+export const LINK_TYPES = {
+    visitante: ["turista", "visitante", "prestador"],
+    morador: ["morador"],
+};
+export function normalize(
+    input,
+    destinations = [],
+    now = new Date(),
+    link = "visitante",
+) {
+    const allowedTypes = LINK_TYPES[link];
+    check(allowedTypes, "Convite inválido ou encerrado.", 401);
     check(
         input && typeof input === "object" && !Array.isArray(input),
         "Dados inválidos.",
@@ -77,10 +88,7 @@ export function normalize(input, destinations = [], now = new Date()) {
     const document = text(input.cpf, 14, "CPF", true)?.replace(/\D/g, "");
     check(/^\d{11}$/.test(document), "Informe o CPF com 11 dígitos.");
     const access_type = input.accessType;
-    check(
-        ["turista", "visitante", "prestador"].includes(access_type),
-        "Escolha o tipo de acesso.",
-    );
+    check(allowedTypes.includes(access_type), "Escolha o tipo de acesso.");
     check(
         ["cnh", "rg_cin"].includes(input.documentType),
         "Escolha CNH ou RG/CIN.",
@@ -110,13 +118,16 @@ export function normalize(input, destinations = [], now = new Date()) {
     const destination_property =
         access_type === "turista"
             ? null
-            : text(input.destinationProperty, 160, "imóvel", true);
+            : text(input.destinationProperty, 160, "endereço", true);
     const destination = destinations.find(
         (d) =>
             d.label === destination_property &&
             (access_type !== "visitante" || d.responsible),
     );
-    check(!destination_property || destination, "Selecione um imóvel válido.");
+    check(
+        !destination_property || destination,
+        "Selecione um endereço válido.",
+    );
     const responsible_name =
         access_type === "visitante"
             ? text(
@@ -126,23 +137,32 @@ export function normalize(input, destinations = [], now = new Date()) {
                   true,
               )
             : null;
-    const visit_date = text(input.visitDate, 10, "data da visita", true);
+    // Morador não informa data de visita: o endereço é onde mora. Turista (PO,
+    // 15/12/2026) só envia nome, CPF, documento e selfie para o cadastro na facial.
+    const morador = access_type === "morador";
+    const turista = access_type === "turista";
+    const visit_date = morador || turista
+        ? null
+        : text(input.visitDate, 10, "data da visita", true);
     const allowed = visitWindow(now);
     check(
-        validDay(visit_date) &&
-            visit_date >= allowed.min &&
-            visit_date <= allowed.max,
+        morador ||
+            turista ||
+            (validDay(visit_date) &&
+                visit_date >= allowed.min &&
+                visit_date <= allowed.max),
         `Informe a data prevista da visita entre hoje e os próximos ${VISIT_MAX_DAYS} dias.`,
     );
+    const hasVehicle = !turista && input.hasVehicle;
     check(
-        typeof input.hasVehicle === "boolean",
+        turista || typeof input.hasVehicle === "boolean",
         "Informe se está com veículo.",
     );
-    const vehicle_plate = input.hasVehicle
+    const vehicle_plate = hasVehicle
         ? text(input.plate, 8, "placa", true)?.replace(/-/g, "").toUpperCase()
         : null;
     check(
-        !input.hasVehicle || /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(vehicle_plate),
+        !hasVehicle || /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(vehicle_plate),
         "Informe uma placa válida.",
     );
     check(
@@ -157,7 +177,8 @@ export function normalize(input, destinations = [], now = new Date()) {
         phone,
         email,
         access_type,
-        address_informed: text(input.address, 500, "endereço"),
+        address_informed:
+            morador || turista ? null : text(input.address, 500, "endereço"),
         destination_property,
         destination_label:
             access_type === "turista"
@@ -166,10 +187,10 @@ export function normalize(input, destinations = [], now = new Date()) {
         responsible_name,
         visit_date,
         vehicle_plate,
-        vehicle_model: input.hasVehicle
+        vehicle_model: hasVehicle
             ? text(input.vehicleModel, 100, "modelo")
             : null,
-        vehicle_color: input.hasVehicle
+        vehicle_color: hasVehicle
             ? text(input.vehicleColor, 40, "cor")
             : null,
     };

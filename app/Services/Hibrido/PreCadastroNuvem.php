@@ -220,7 +220,8 @@ class PreCadastroNuvem
                 $record = PreRegistration::query()->create([
                     ...$data['dados'],
                     'protocol' => $data['protocol'], 'status' => 'aguardando', 'version' => 1,
-                    'period_start' => $visita, 'period_end' => $visita->copy()->addDay(),
+                    // Morador não tem data de visita: a ficha fica 30 dias aguardando a conferência.
+                    'period_start' => $visita, 'period_end' => $visita->copy()->addDays($data['dados']['access_type'] === 'morador' ? 30 : 1),
                     'submitted_at' => $submitted,
                     'document_status' => 'Arquivo protegido disponível; leitura automática não realizada — conferência manual obrigatória',
                     'selfie_status' => 'Arquivo protegido disponível para conferência',
