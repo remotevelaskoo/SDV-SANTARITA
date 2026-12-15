@@ -154,6 +154,9 @@ class EnvioFacial
         if ($terminal === null) {
             return $this->recusar($pessoa, $terminalId, 'terminal_indisponivel', 'Escolha um terminal ativo e vinculado a um ponto de acesso.');
         }
+        if ($pessoa->status === SituacaoPessoa::STATUS_BLOQUEADO) {
+            return $this->recusar($pessoa, $terminal->id, 'pessoa_bloqueada', 'Pessoa bloqueada: não é enviada às faciais até ser desbloqueada.');
+        }
         if ($pessoa->status !== 'ativo') {
             return $this->recusar($pessoa, $terminal->id, 'pessoa_inativa', 'A pessoa não está ativa no SDV.');
         }

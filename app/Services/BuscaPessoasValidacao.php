@@ -114,7 +114,7 @@ class BuscaPessoasValidacao
             return ['resultados' => [], 'mais' => false, 'criterios' => []];
         }
 
-        $pessoas = Pessoa::query()
+        $pessoas = Pessoa::query()->naoExcluidas()
             ->whereIn('id', array_keys($motivos))
             ->with([
                 'documentos' => fn ($q) => $q->whereNull('ended_at'),

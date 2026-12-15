@@ -124,6 +124,46 @@
             </div>
         </section>
 
+        @if ($avisoSituacao)
+            <x-ui.alert :variant="$avisoSituacao['variant']" :title="$avisoSituacao['title']">{{ $avisoSituacao['message'] }}</x-ui.alert>
+        @endif
+        @if ($ficha['bloqueio'])
+            <x-ui.alert variant="danger" title="Pessoa bloqueada">
+                {{ $ficha['bloqueio']['motivo'] }}{{ $ficha['bloqueio']['em'] ? ' · desde '.$ficha['bloqueio']['em'] : '' }}. Não pode ser liberada nem enviada às faciais até ser desbloqueada.
+            </x-ui.alert>
+        @endif
+        @if ($ficha['pode_gerir_situacao'])
+            <section class="property-section-card pessoa-ficha__situacao" aria-labelledby="pessoa-situacao-titulo">
+                <header>
+                    <div>
+                        <h3 id="pessoa-situacao-titulo">Situação do cadastro</h3>
+                        <p>Bloquear tira a pessoa de todas as faciais e impede novas liberações. Excluir é para cadastro feito errado: apaga dados, documentos e fotos.</p>
+                    </div>
+                    @if ($acaoSituacao === null)
+                        <div class="pessoa-ficha__situacao-acoes">
+                            @if ($ficha['status'] === 'bloqueado')
+                                <x-ui.button variant="secondary" size="sm" wire:click="iniciarAcaoSituacao('desbloquear')">Desbloquear pessoa</x-ui.button>
+                            @else
+                                <x-ui.button variant="secondary" size="sm" wire:click="iniciarAcaoSituacao('bloquear')">Bloquear pessoa</x-ui.button>
+                            @endif
+                            <x-ui.button variant="danger" size="sm" wire:click="iniciarAcaoSituacao('excluir')">Excluir cadastro</x-ui.button>
+                        </div>
+                    @endif
+                </header>
+                @if ($acaoSituacao !== null)
+                    <form wire:submit="confirmarAcaoSituacao" class="pessoa-ficha__encerrar">
+                        <x-ui.field id="motivo-situacao" :label="match ($acaoSituacao) { 'bloquear' => 'Motivo do bloqueio', 'desbloquear' => 'Motivo do desbloqueio', default => 'Motivo da exclusão' }" wire:model="motivoSituacao" :help="$acaoSituacao === 'excluir' ? 'Ex.: cadastro duplicado, documento de outra pessoa.' : 'Fica registrado na auditoria.'" :error="$errors->first('motivoSituacao')" required />
+                        @if ($acaoSituacao === 'excluir')
+                            <x-ui.checkbox id="confirma-exclusao" label="Entendo que a exclusão apaga nome, documentos, contatos e fotos e não pode ser desfeita" description="O histórico de entradas continua, como &quot;Cadastro excluído&quot;." wire:model="confirmaExclusao" />
+                            @error('confirmaExclusao')<small class="ui-field__message ui-field__message--error" role="alert">{{ $message }}</small>@enderror
+                        @endif
+                        <x-ui.button :variant="$acaoSituacao === 'excluir' ? 'danger' : 'primary'" size="sm" type="submit">{{ match ($acaoSituacao) { 'bloquear' => 'Confirmar bloqueio', 'desbloquear' => 'Confirmar desbloqueio', default => 'Excluir de vez' } }}</x-ui.button>
+                        <x-ui.button variant="ghost" size="sm" type="button" wire:click="cancelarAcaoSituacao">Cancelar</x-ui.button>
+                    </form>
+                @endif
+            </section>
+        @endif
+
         @php($dadosIdent = $this->dadosIdentificacao)
         <section class="validation-person-data" aria-labelledby="pessoa-dados-titulo" wire:key="pessoa-dados-{{ $currentPessoaId }}">
             <header>
