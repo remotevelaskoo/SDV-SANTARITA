@@ -9,6 +9,7 @@ use App\Livewire\Concerns\CadastroRapidoAtendimento;
 use App\Livewire\Concerns\CapturaDocumentoAssistida;
 use App\Livewire\Concerns\ConferenciaDadosIdentificacao;
 use App\Livewire\Concerns\FluxoGuiadoAtendimento;
+use App\Livewire\Concerns\FotoPelaFacialDoPosto;
 use App\Models\AutorizacaoAcesso;
 use App\Models\CaixaTurno;
 use App\Models\CapturaPlaca;
@@ -49,7 +50,7 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class AccessValidation extends Component
 {
-    use CadastroRapidoAtendimento, CapturaDocumentoAssistida, ConferenciaDadosIdentificacao, FluxoGuiadoAtendimento {
+    use CadastroRapidoAtendimento, CapturaDocumentoAssistida, ConferenciaDadosIdentificacao, FluxoGuiadoAtendimento, FotoPelaFacialDoPosto {
         CadastroRapidoAtendimento::avancarParaConferencia insteadof CapturaDocumentoAssistida;
     }
 

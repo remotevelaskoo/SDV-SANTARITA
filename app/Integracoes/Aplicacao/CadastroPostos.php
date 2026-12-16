@@ -2,7 +2,9 @@
 
 namespace App\Integracoes\Aplicacao;
 
+use App\Integracoes\Dominio\Enums\StatusEquipamento;
 use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
+use App\Models\Equipamento;
 use App\Models\OperadorTurno;
 use App\Models\PontoAcesso;
 use App\Models\Posto;
@@ -74,6 +76,31 @@ class CadastroPostos
         $antes = ['nome' => $posto->nome, 'tipo' => $posto->tipo];
         $posto->forceFill(['nome' => $nome, 'tipo' => $tipo])->save();
         $this->auditar('posto_editado', $posto->id, ['antes' => $antes, 'depois' => ['nome' => $nome, 'tipo' => $tipo]]);
+
+        return $posto;
+    }
+
+    /**
+     * Define (ou tira, com null) o terminal facial que fotografa as pessoas
+     * atendidas neste posto (pedido do PO de 04/12/2026).
+     */
+    public function definirFacialCaptura(Posto $posto, ?string $equipamentoId, ?User $ator = null): Posto
+    {
+        $equipamento = null;
+        if ($equipamentoId !== null && $equipamentoId !== '') {
+            $equipamento = Equipamento::query()->terminais()->find($equipamentoId);
+            if ($equipamento === null || $equipamento->status === StatusEquipamento::Inativo) {
+                throw new RegraIntegracaoViolada('facial_invalida', 'Escolha um terminal facial cadastrado e não inativo.');
+            }
+        }
+
+        $antes = $posto->equipamento_captura_id;
+        $posto->forceFill(['equipamento_captura_id' => $equipamento?->id])->save();
+        $this->auditar('posto_facial_captura_definida', $posto->id, [
+            'antes' => $antes,
+            'depois' => $equipamento?->id,
+            'facial' => $equipamento?->nome,
+        ]);
 
         return $posto;
     }

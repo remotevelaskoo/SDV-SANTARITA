@@ -4,6 +4,7 @@ namespace App\Livewire\Concerns;
 
 use App\Acesso\Aplicacao\AutorizacoesAcesso;
 use App\Acesso\Aplicacao\EnvioFacial;
+use App\Acesso\Aplicacao\SituacaoPessoa;
 use App\Acesso\Dominio\ResultadoEnvioFacial;
 use App\Acesso\Dominio\ResultadoEnvioFacialTodos;
 use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
@@ -217,6 +218,17 @@ trait FluxoGuiadoAtendimento
             return;
         }
 
+        // Pessoa bloqueada ou cadastro excluído não é liberada (PO, 04/12/2026).
+        $pessoaId = $this->quickRegistrationOpen ? $this->quickPessoaExistenteId : $this->currentPessoaId;
+        $situacao = $pessoaId !== null ? Pessoa::query()->whereKey($pessoaId)->value('status') : null;
+        if ($decisao === 'liberar' && in_array($situacao, [SituacaoPessoa::STATUS_BLOQUEADO, SituacaoPessoa::STATUS_EXCLUIDO], true)) {
+            $this->addError('liberarEntrada', $situacao === SituacaoPessoa::STATUS_BLOQUEADO
+                ? 'Pessoa bloqueada: a entrada não pode ser liberada. Fale com o gestor.'
+                : 'Este cadastro foi excluído e não pode ser liberado.');
+
+            return;
+        }
+
         foreach (array_keys($this->passosDoAtendimento()) as $passo) {
             if ($passo !== 'concluir' && ! $this->validarPasso($passo)) {
                 return;
@@ -286,7 +298,7 @@ trait FluxoGuiadoAtendimento
         }
 
         $validade = $autorizacao !== null
-            ? self::TIPOS_ATENDIMENTO[$this->tipoDaAutorizacao($autorizacao)].': acesso até '.$autorizacao->fim->format('d/m/Y H:i').'.'
+            ? self::TIPOS_ATENDIMENTO[$this->tipoDaAutorizacao($autorizacao)].($autorizacao->fim !== null ? ': acesso até '.$autorizacao->fim->format('d/m/Y H:i').'.' : ': acesso sem prazo, até ser encerrado.')
             : 'Acesso pelo vínculo com o imóvel.';
         if (! $usuario->hasPermission('facial.enviar')) {
             $this->envioFacialLiberacao = ['variant' => 'warning', 'title' => 'Envio ao terminal facial pendente', 'message' => $validade.' Seu perfil não envia à facial: peça a quem tem a permissão.'];
@@ -420,6 +432,9 @@ trait FluxoGuiadoAtendimento
         if ($tipo === 'turista') {
             return 'Turista por 24 h, gravada e enviada ao terminal facial ao Liberar entrada';
         }
+        if (AutorizacaoAcesso::semPrazo($tipo)) {
+            return self::TIPOS_ATENDIMENTO[$tipo].' sem prazo (vale até ser encerrado), gravada e enviada ao terminal facial ao Liberar entrada';
+        }
 
         try {
             $fim = CarbonImmutable::parse($this->validoAte)->format('d/m/Y H:i');
@@ -463,7 +478,7 @@ trait FluxoGuiadoAtendimento
             ->where('pessoa_id', $this->currentPessoaId)
             ->whereIn('tipo', [AutorizacaoAcesso::TIPO_TURISTA, ...AutorizacaoAcesso::TIPOS_COM_PRAZO])
             ->where('status', 'ativa')
-            ->where('fim', '>', now())
+            ->where(fn ($q) => $q->whereNull('fim')->orWhere('fim', '>', now()))
             ->latest('inicio')
             ->first();
 
@@ -471,7 +486,7 @@ trait FluxoGuiadoAtendimento
             'travado' => true,
             'rotulo' => $perfil['perfil'],
             'detalhe' => $autorizacao !== null
-                ? 'Autorização vigente até '.$autorizacao->fim->format('d/m/Y H:i').'.'
+                ? ($autorizacao->fim !== null ? 'Autorização vigente até '.$autorizacao->fim->format('d/m/Y H:i').'.' : 'Autorização vigente sem prazo, até ser encerrada.')
                 : 'Definido pelo vínculo com o imóvel. Para mudar, altere o vínculo no cadastro da pessoa.',
         ];
     }
@@ -549,7 +564,7 @@ trait FluxoGuiadoAtendimento
                     $tipo,
                     $tipo === 'visitante' ? $imovel : null,
                     $tipo === 'visitante' ? $responsavel : '',
-                    CarbonImmutable::parse($this->validoAte),
+                    AutorizacaoAcesso::semPrazo($tipo) ? null : CarbonImmutable::parse($this->validoAte),
                     $usuario,
                 );
             }
@@ -596,7 +611,9 @@ trait FluxoGuiadoAtendimento
         } catch (Throwable) {
             $fim = null;
         }
-        if ($fim === null) {
+        if (AutorizacaoAcesso::semPrazo($this->tipoAtendimento)) {
+            // Prestador: sem data de fim, vale até ser encerrado.
+        } elseif ($fim === null) {
             $this->addError('validoAte', 'Informe até quando vale a autorização.');
             $ok = false;
         } elseif ($fim->lessThanOrEqualTo(now())) {

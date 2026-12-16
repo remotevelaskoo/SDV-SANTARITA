@@ -3340,6 +3340,9 @@ body.has-drawer-open { overflow: hidden; }
 .pessoa-ficha__linha { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; border-top: 1px solid var(--neutral-100, #eef2f7); }
 .pessoa-ficha__linha:first-of-type { border-top: 0; }
 .pessoa-ficha__linha strong, .pessoa-ficha__linha small { display: block; }
+.pessoa-ficha__encerrar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; padding: 0.5rem 1rem 0.85rem; }
+.pessoa-ficha__encerrar .form-field { flex: 1 1 16rem; margin: 0; }
+.pessoa-ficha__situacao-acoes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .pessoa-ficha__linha strong { font-size: 0.72rem; }
 .pessoa-ficha__linha small { color: var(--neutral-600); font-size: 0.6rem; }
 .pessoa-ficha__vazio { margin: 0; padding: 0.8rem 1rem; color: var(--neutral-600); font-size: 0.66rem; }
@@ -3356,3 +3359,4 @@ body.has-drawer-open { overflow: hidden; }
 .foto-pessoa__acoes { display: grid; gap: 0.6rem; align-content: start; }
 .foto-pessoa__acoes .ui-button--lg { width: 100%; min-height: 3.6rem; font-size: 0.95rem; justify-content: center; }
 .foto-pessoa__acoes .ui-button__icon .app-icon { width: 1.25rem; height: 1.25rem; }
+.foto-pessoa__facial { margin: -0.2rem 0 0.2rem; color: var(--neutral-600); font-size: 0.7rem; }

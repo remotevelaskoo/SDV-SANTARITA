@@ -36,6 +36,17 @@ class AutorizacaoAcesso extends Model
     /** Prazo máximo que o porteiro pode dar a uma autorização com prazo. */
     public const PRAZO_MAXIMO_DIAS = 30;
 
+    /**
+     * Tipos sem vínculo que não têm data de fim (pedido do PO de 02/12/2026):
+     * o prestador vale até alguém encerrar a autorização na consulta de pessoas.
+     */
+    public const TIPOS_SEM_PRAZO = ['prestador'];
+
+    public static function semPrazo(string $tipo): bool
+    {
+        return in_array($tipo, self::TIPOS_SEM_PRAZO, true);
+    }
+
     protected $table = 'autorizacoes_acesso';
 
     protected static function booted(): void
