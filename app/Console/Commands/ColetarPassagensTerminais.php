@@ -7,6 +7,7 @@ use App\Models\Equipamento;
 use App\Models\Implantacao;
 use App\Support\ImplantacaoContext;
 use Illuminate\Console\Command;
+use Throwable;
 
 class ColetarPassagensTerminais extends Command
 {
@@ -21,7 +22,14 @@ class ColetarPassagensTerminais extends Command
         Implantacao::query()->where('status', 'ativa')->each(function (Implantacao $implantacao) use ($coleta, &$coletas, &$consultas) {
             ImplantacaoContext::executarNo($implantacao, function () use ($coleta, &$coletas, &$consultas) {
                 Equipamento::query()->terminais()->where('status', 'ativo')->each(function (Equipamento $equipamento) use ($coleta, &$coletas, &$consultas) {
-                    $resultado = $coleta->agendar($equipamento);
+                    try {
+                        $resultado = $coleta->agendar($equipamento);
+                    } catch (Throwable $e) {
+                        // Um terminal com problema não impede a leitura dos outros.
+                        $this->warn("{$equipamento->nome}: {$e->getMessage()}");
+
+                        return;
+                    }
                     $coletas += $resultado['coletas'];
                     $consultas += $resultado['consultas'];
                 });

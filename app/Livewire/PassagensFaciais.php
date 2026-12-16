@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Integracoes\Aplicacao\ColetaPassagensTerminais;
 use App\Models\CredencialAcesso;
 use App\Models\Equipamento;
 use App\Models\EquipamentoEventoRecebido;
@@ -186,12 +187,12 @@ class PassagensFaciais extends Component
     public function render(): View
     {
         $faciais = Equipamento::query()->terminais()->with('vinculoVigente.pontoAcesso')->orderBy('nome')->get();
-        $ultimaColeta = EquipamentoEventoRecebido::query()->max('recebido_em');
+        $ultimaColeta = app(ColetaPassagensTerminais::class)->ultimaLeitura($this->facial !== 'todas' ? $this->facial : null);
 
         return view('livewire.passagens-faciais', [
             'passagens' => $this->passagens(),
             'faciais' => $faciais,
-            'ultimaColeta' => $ultimaColeta ? Carbon::parse($ultimaColeta)->format('d/m/Y H:i') : null,
+            'ultimaColeta' => $ultimaColeta?->format('d/m/Y H:i'),
         ])->layout('components.layouts.app', [
             'title' => 'Passagens nas faciais',
             'heading' => 'Passagens nas faciais',

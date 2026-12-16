@@ -9,6 +9,7 @@ use App\Integracoes\Dominio\Enums\ResultadoEquipamento;
 use App\Integracoes\Dominio\Enums\StatusEquipamento;
 use App\Models\Equipamento;
 use App\Models\OperacaoIntegracao as Operacao;
+use Illuminate\Support\Carbon;
 
 /**
  * Agenda a leitura periódica das passagens de cada terminal ativo (histórico
@@ -51,13 +52,16 @@ class ColetaPassagensTerminais
 
         $minutos = max(1, (int) config('integracoes.coleta_eventos_minutos', 2));
         $janela = intdiv(now()->getTimestamp(), $minutos * 60);
+        $cursor = $this->cursor($equipamento);
         // Tentativa única: a próxima coleta periódica é a retentativa natural, e
         // terminal fora do ar não deve encher a fila de intervenção.
         $this->outbox->registrar(
             $equipamento,
             OperacaoIntegracao::ColetarEventos,
-            ['cursor' => $this->cursor($equipamento)],
-            'coleta-passagens:'.$equipamento->id.':'.$janela,
+            ['cursor' => $cursor],
+            // O cursor entra na chave: rodar de novo na mesma janela, depois de
+            // uma coleta que avançou o cursor, é outra leitura e não um conflito.
+            'coleta-passagens:'.$equipamento->id.':'.$janela.':'.substr(hash('sha256', (string) $cursor), 0, 12),
             agregadoTipo: 'equipamento',
             agregadoId: $equipamento->id,
             origem: self::ORIGEM,
@@ -65,6 +69,18 @@ class ColetaPassagensTerminais
         );
 
         return ['coletas' => 1, 'consultas' => 0];
+    }
+
+    /** Quando o terminal foi lido com sucesso pela última vez. */
+    public function ultimaLeitura(?string $equipamentoId = null): ?Carbon
+    {
+        $valor = Operacao::query()
+            ->where('operacao', OperacaoIntegracao::ColetarEventos->value)
+            ->where('resultado', ResultadoEquipamento::Confirmado->value)
+            ->when($equipamentoId !== null, fn ($q) => $q->where('equipamento_id', $equipamentoId))
+            ->max('processado_em');
+
+        return $valor !== null ? Carbon::parse($valor) : null;
     }
 
     /** Cursor da última coleta confirmada deste terminal. */

@@ -115,6 +115,12 @@ class PassagensFaciaisTest extends TestCase
         $this->assertSame(['coletas' => 1, 'consultas' => 0], $coleta->agendar($terminal));
         $this->assertSame(['coletas' => 0, 'consultas' => 0], $coleta->agendar($terminal->refresh()), 'Uma coleta por vez por terminal.');
 
+        // Rodar de novo na mesma janela, depois de uma coleta que avançou o cursor, não é conflito.
+        $this->simulador()->registrarEventoNoTerminal($terminal->id, ['serial' => '7', 'tipo' => 'passagem', 'instante' => now()->format(DATE_ATOM)]);
+        $this->processar(Operacao::query()->where('operacao', 'coletar_eventos')->sole());
+        $this->assertSame(['coletas' => 1, 'consultas' => 0], $coleta->agendar($terminal->refresh()));
+        $this->assertNotNull($coleta->ultimaLeitura($terminal->id), 'Última leitura é a da consulta, mesmo sem passagem nova.');
+
         $this->cadastro()->alterarStatus($terminal->refresh(), StatusEquipamento::Manutencao, 'teste');
         $this->assertSame(['coletas' => 0, 'consultas' => 0], $coleta->agendar($terminal->refresh()));
     }
