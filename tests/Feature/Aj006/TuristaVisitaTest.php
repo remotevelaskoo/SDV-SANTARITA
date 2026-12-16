@@ -75,9 +75,39 @@ class TuristaVisitaTest extends TestCase
 
         $operacao = Operacao::query()->where('operacao', OperacaoIntegracao::SincronizarCredencial->value)->sole();
         $this->assertSame($autorizacao->inicio->format(DATE_ATOM), $operacao->payload['vigencia_inicio']);
-        $this->assertSame($autorizacao->fim->format(DATE_ATOM), $operacao->payload['vigencia_fim']);
-        // A retentativa depois do fim nunca recoloca a credencial no terminal.
-        $this->assertTrue($operacao->expira_em->equalTo($autorizacao->fim));
+        // Pedido do PO (16/12/2026): na facial vale só até 23:59:59 do dia do envio.
+        $this->assertSame('2026-10-25T23:59:59-03:00', $operacao->payload['vigencia_fim']);
+        // A retentativa depois do fim na facial nunca recoloca a credencial no terminal.
+        $this->assertSame('2026-10-25 23:59:59', $operacao->expira_em->format('Y-m-d H:i:s'));
+    }
+
+    public function test_na_facial_o_turista_vale_ate_23_59_do_dia_e_no_sdv_continua_24_horas(): void
+    {
+        $this->turista()->call('activate');
+        $autorizacao = AutorizacaoAcesso::query()->sole();
+        $this->assertSame('2026-10-26 10:00', $autorizacao->fim->format('Y-m-d H:i'));
+
+        $resultado = app(EnvioFacial::class)->enviar(Pessoa::query()->sole(), $this->terminal->id, $this->operador, $autorizacao);
+        $this->assertTrue($resultado->aceito());
+        $this->assertContains('Na facial, o turista vale até 25/10/2026 23:59. No SDV a visita continua até 26/10/2026 10:00.', $resultado->avisos);
+        $operacao = Operacao::query()->where('operacao', OperacaoIntegracao::SincronizarCredencial->value)->latest('created_at')->first();
+        $this->assertSame('2026-10-25T23:59:59-03:00', $operacao->payload['vigencia_fim']);
+
+        // Visita que termina antes das 23:59: fica o fim da visita.
+        $this->assertSame('2026-10-25 18:00:00', EnvioFacial::fimNaFacialDoTurista(
+            new \DateTimeImmutable('2026-10-25 10:00'), new \DateTimeImmutable('2026-10-25 18:00'))->format('Y-m-d H:i:s'));
+        // Visita marcada para outro dia: vale o fim do dia em que começa.
+        $this->assertSame('2026-10-27 23:59:59', EnvioFacial::fimNaFacialDoTurista(
+            new \DateTimeImmutable('2026-10-27 08:00'), new \DateTimeImmutable('2026-10-28 08:00'))->format('Y-m-d H:i:s'));
+        // Reenvio já no dia seguinte, ainda dentro das 24 h: até 23:59 desse dia, sem passar do fim da visita.
+        $this->travelTo(Carbon::parse('2026-10-26 08:00'));
+        $this->assertSame('2026-10-26 10:00:00', EnvioFacial::fimNaFacialDoTurista(
+            new \DateTimeImmutable('2026-10-25 10:00'), new \DateTimeImmutable('2026-10-26 10:00'))->format('Y-m-d H:i:s'));
+
+        // Desligado pela configuração: volta a mandar o fim da visita.
+        config()->set('acesso.turista.facial_ate_fim_do_dia', false);
+        $this->assertSame('2026-10-26 10:00:00', EnvioFacial::fimNaFacialDoTurista(
+            new \DateTimeImmutable('2026-10-25 10:00'), new \DateTimeImmutable('2026-10-26 10:00'))->format('Y-m-d H:i:s'));
     }
 
     public function test_fim_pedido_antes_de_24_horas_e_respeitado_e_inicio_futuro_tambem(): void
@@ -220,8 +250,9 @@ class TuristaVisitaTest extends TestCase
         $this->processar(app(DiagnosticoEquipamento::class)->consultarCapacidades($this->terminal->refresh()));
         $resultado = $envio->enviar($pessoa, $this->terminal->id, $this->operador);
         $this->assertTrue($resultado->aceito());
-        $this->assertCount(2, $resultado->avisos);
+        $this->assertCount(3, $resultado->avisos);
         $this->assertStringContainsString('não aplica sozinho o fim da validade', $resultado->avisos[1]);
+        $this->assertStringContainsString('Na facial, o turista vale até', $resultado->avisos[2]);
         $this->assertDatabaseHas('auditoria_eventos', ['action' => 'facial_envio_recusado', 'reason_code' => 'relogio_terminal_divergente']);
     }
 

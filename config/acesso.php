@@ -12,6 +12,9 @@ return [
         // Teto da credencial do turista a partir do início aprovado. Valores
         // acima de 24 são ignorados: a regra do PO é no máximo 24 horas.
         'validade_horas' => (int) env('SDV_TURISTA_VALIDADE_HORAS', 24),
+        // Na facial, o turista vale só até as 23:59 do dia do envio (pedido do
+        // PO, 16/12/2026). No SDV a visita continua com o prazo acima.
+        'facial_ate_fim_do_dia' => (bool) env('SDV_TURISTA_FACIAL_ATE_FIM_DO_DIA', true),
     ],
 
     // Quadro "Acesso para testar" na tela de login (contas demo e senha
