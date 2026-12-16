@@ -14,9 +14,11 @@ use BaconQrCode\Writer;
  */
 class LinkPublico
 {
-    public function url(): ?string
+    /** Público: 'visitantes' (turista, visitante, prestador) ou 'moradores'. */
+    public function url(string $publico = 'visitantes'): ?string
     {
-        $link = trim((string) config('pre_cadastro_nuvem.link_publico'));
+        $chave = $publico === 'moradores' ? 'link_moradores' : 'link_publico';
+        $link = trim((string) config('pre_cadastro_nuvem.'.$chave));
         $partes = parse_url($link);
         if (! is_array($partes) || ($partes['scheme'] ?? '') !== 'https' || empty($partes['host'])
             || isset($partes['user']) || isset($partes['pass'])
@@ -28,9 +30,9 @@ class LinkPublico
     }
 
     /** QR code em SVG, sem serviço externo. */
-    public function qrSvg(int $tamanho = 320): ?string
+    public function qrSvg(int $tamanho = 320, string $publico = 'visitantes'): ?string
     {
-        $url = $this->url();
+        $url = $this->url($publico);
         if ($url === null) {
             return null;
         }

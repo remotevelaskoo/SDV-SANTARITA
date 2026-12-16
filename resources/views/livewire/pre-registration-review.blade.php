@@ -160,7 +160,7 @@
                     <div><dt>Data de nascimento</dt><dd>{{ $record->birth_date?->format('d/m/Y') ?? 'Não informada' }}</dd></div>
                     <div><dt>Telefone</dt><dd>{{ $record->phone ?: 'Não informado' }}</dd></div>
                     <div><dt>Tipo de acesso</dt><dd>{{ ucfirst($record->access_type) }}</dd></div>
-                    <div><dt>{{ $record->requiresProperty() ? 'Imóvel' : 'Destino' }}</dt><dd>{{ $record->requiresProperty() ? $record->destination_property : $record->destination_label }}</dd></div>
+                    <div><dt>{{ $record->requiresProperty() ? 'Endereço' : 'Destino' }}</dt><dd>{{ $record->requiresProperty() ? $record->destination_property : $record->destination_label }}</dd></div>
                     <div><dt>Responsável</dt><dd>{{ $record->responsible_name ?? 'Não exige responsável de imóvel' }}</dd></div>
                     <div><dt>Período</dt><dd>{{ $record->periodLabel() }}</dd></div>
                 </dl>
@@ -218,6 +218,12 @@
                         @elseif ($record->access_type === 'visitante')
                             <x-ui.select id="edit-destination-property" label="Imóvel de destino" wire:model="editDestinationProperty" :error="$errors->first('editDestinationProperty')" required>
                                 @foreach (app(\App\Services\PreCadastro\CatalogoDestinos::class)->opcoes('visitante') as $option)
+                                    <option value="{{ $option }}">{{ $option }}</option>
+                                @endforeach
+                            </x-ui.select>
+                        @elseif ($record->access_type === 'morador')
+                            <x-ui.select id="edit-destination-property" label="Endereço do morador" wire:model="editDestinationProperty" :error="$errors->first('editDestinationProperty')" required>
+                                @foreach (app(\App\Services\PreCadastro\CatalogoDestinos::class)->opcoes('morador') as $option)
                                     <option value="{{ $option }}">{{ $option }}</option>
                                 @endforeach
                             </x-ui.select>
@@ -310,7 +316,11 @@
     <section class="pre-cadastro-analise__decisao" aria-labelledby="analise-decisao-titulo">
         <header>
             <h3 id="analise-decisao-titulo">Decisão</h3>
-            <small>Aprovar cria o cadastro da pessoa (só turista, por enquanto). A entrada continua sendo decidida na portaria: as 24 h e o envio ao terminal facial acontecem no "Liberar entrada".</small>
+            @if ($record->access_type === 'turista')
+                <small>Aprovar cria o cadastro da pessoa. A entrada continua sendo decidida na portaria: as 24 h e o envio ao terminal facial acontecem no "Liberar entrada".</small>
+            @else
+                <small>Aprovar não cria acesso. Na Validação de entrada, o cadastro rápido abre já preenchido com o endereço; o acesso só existe depois de "Salvar e enviar para a facial".</small>
+            @endif
         </header>
 
         @if ($record->status === 'aguardando')

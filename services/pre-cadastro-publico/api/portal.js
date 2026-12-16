@@ -23,17 +23,22 @@ export function createHandler(makeContext = configuration) {
     return async function handler(req, res) {
         try {
             const ctx = makeContext();
-            check(
-                sameSecret(req.headers["x-portal-invite"], ctx.invite),
-                "Convite inválido ou encerrado.",
-                401,
-            );
+            // Dois links: visitante (turista, visitante, prestador) e morador.
+            const invite = req.headers["x-portal-invite"];
+            const link = sameSecret(invite, ctx.invite)
+                ? "visitante"
+                : ctx.inviteMorador && sameSecret(invite, ctx.inviteMorador)
+                  ? "morador"
+                  : null;
+            check(link, "Convite inválido ou encerrado.", 401);
             if (req.method === "GET") {
                 // Somente rótulos: nomes de responsáveis não saem do servidor.
                 const destinations = await catalog(ctx);
                 return respond(res, 200, {
                     name: ctx.name,
+                    link,
                     destinations: {
+                        morador: destinations.map((d) => d.label),
                         visitante: destinations
                             .filter((d) => d.responsible)
                             .map((d) => d.label),
@@ -137,7 +142,12 @@ export function createHandler(makeContext = configuration) {
                 "Solicitação inválida.",
                 403,
             );
-            const data = normalize(body.data, await catalog(ctx));
+            const data = normalize(
+                body.data,
+                await catalog(ctx),
+                new Date(),
+                link,
+            );
             check(
                 data.document_type === item.document_type,
                 "Tipo de documento alterado. Reinicie o formulário.",

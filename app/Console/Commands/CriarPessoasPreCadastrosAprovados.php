@@ -28,9 +28,9 @@ class CriarPessoasPreCadastrosAprovados extends Command
         Implantacao::query()->where('status', 'ativa')->each(function (Implantacao $implantacao) use ($servico, &$criadas, &$existentes, &$ignorados): void {
             ImplantacaoContext::executarNo($implantacao, function () use ($servico, &$criadas, &$existentes, &$ignorados): void {
                 PreRegistration::query()->where('status', 'aprovado')->each(function (PreRegistration $pre) use ($servico, &$criadas, &$existentes, &$ignorados): void {
-                    if (PessoaDoPreCadastro::impedimento($pre) !== null) {
+                    if (! PessoaDoPreCadastro::criaPessoaNaAprovacao($pre)) {
                         $ignorados++;
-                        $this->line("Ignorado {$pre->protocol}: ".PessoaDoPreCadastro::impedimento($pre));
+                        $this->line("Ignorado {$pre->protocol}: ".(PessoaDoPreCadastro::impedimento($pre) ?? 'só turista cria a pessoa na aprovação.'));
 
                         return;
                     }

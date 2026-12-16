@@ -11,7 +11,8 @@
         body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--texto); background: #f2f5f9; }
         .barra { display: flex; gap: .75rem; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; background: #fff; border-bottom: 1px solid #dde3ea; }
         .barra a, .barra button { font: inherit; font-weight: 600; padding: .6rem 1rem; border-radius: .5rem; border: 1px solid #c7d0db; background: #fff; color: var(--azul); text-decoration: none; cursor: pointer; }
-        .barra button { background: var(--azul); color: #fff; border-color: var(--azul); }
+        .barra button, .barra a[aria-current] { background: var(--azul); color: #fff; border-color: var(--azul); }
+        .abas { display: flex; gap: .5rem; }
         .cartaz { max-width: 640px; margin: 1.5rem auto; padding: 2rem 1.5rem; background: #fff; border-radius: 1rem; text-align: center; box-shadow: 0 2px 10px rgba(18, 48, 90, .08); }
         .cartaz small { letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: var(--suave); }
         .cartaz h1 { margin: .5rem 0; font-size: 2rem; color: var(--azul); }
@@ -32,6 +33,10 @@
 <body>
     <div class="barra">
         <a href="{{ route('pre-registrations') }}">← Voltar aos pré-cadastros</a>
+        <nav class="abas" aria-label="Qual link">
+            <a href="{{ route('pre-registrations.share') }}" @if ($publico === 'visitantes') aria-current="page" @endif>Turistas e visitantes</a>
+            <a href="{{ route('pre-registrations.share', ['para' => 'moradores']) }}" @if ($publico === 'moradores') aria-current="page" @endif>Moradores</a>
+        </nav>
         @if ($url)
             <button type="button" onclick="window.print()">Imprimir cartaz</button>
         @endif
@@ -40,12 +45,21 @@
     @if ($url)
         <main class="cartaz">
             <small>Condomínio Santa Rita</small>
-            <h1>Faça seu pré-cadastro antes de chegar</h1>
-            <p>Evite fila na portaria: aponte a câmera do celular para o código abaixo.</p>
+            @if ($publico === 'moradores')
+                <h1>Pré-cadastro de morador</h1>
+                <p>Cadastre-se para entrar pela facial: aponte a câmera do celular para o código abaixo.</p>
+            @else
+                <h1>Faça seu pré-cadastro antes de chegar</h1>
+                <p>Evite fila na portaria: aponte a câmera do celular para o código abaixo.</p>
+            @endif
             <div class="qr" role="img" aria-label="QR code do pré-cadastro">{!! $qr !!}</div>
             <ol class="passos">
-                <li>Preencha seus dados e a data prevista da visita.</li>
-                <li>Fotografe o documento e o seu rosto.</li>
+                @if ($publico === 'moradores')
+                    <li>Preencha seus dados e escolha o seu endereço no condomínio.</li>
+                @else
+                    <li>Preencha seus dados.</li>
+                @endif
+                <li>Fotografe o documento (ou envie a foto) e o seu rosto.</li>
                 <li>Guarde o link de acompanhamento que aparece no final.</li>
             </ol>
             <p class="aviso">O pré-cadastro não libera a entrada sozinho: a portaria confere tudo na chegada.</p>
@@ -53,12 +67,12 @@
                 <strong>Link para compartilhar (WhatsApp, e-mail, site):</strong><br>
                 <span id="link-publico">{{ $url }}</span>
             </div>
-            <p class="aviso so-tela">Se o link for usado de forma indevida, troque o código do convite no portal e atualize <code>SDV_PRE_CADASTRO_LINK_PUBLICO</code>; o link e o QR antigos deixam de funcionar.</p>
+            <p class="aviso so-tela">Se o link for usado de forma indevida, troque o código do convite no portal e atualize <code>{{ $publico === 'moradores' ? 'SDV_PRE_CADASTRO_LINK_MORADORES' : 'SDV_PRE_CADASTRO_LINK_PUBLICO' }}</code>; o link e o QR antigos deixam de funcionar.</p>
         </main>
     @else
         <main class="config" role="status">
-            <strong>Link do pré-cadastro ainda não configurado.</strong>
-            <p>Peça ao administrador do servidor para definir <code>SDV_PRE_CADASTRO_LINK_PUBLICO</code> no arquivo <code>.env</code>, no formato <code>https://endereço-do-portal/#convite=CÓDIGO</code> (o mesmo código configurado no portal). Depois disso, esta página mostra o QR code para imprimir.</p>
+            <strong>Link do pré-cadastro {{ $publico === 'moradores' ? 'de moradores ' : '' }}ainda não configurado.</strong>
+            <p>Peça ao administrador do servidor para definir <code>{{ $publico === 'moradores' ? 'SDV_PRE_CADASTRO_LINK_MORADORES' : 'SDV_PRE_CADASTRO_LINK_PUBLICO' }}</code> no arquivo <code>.env</code>, no formato <code>https://endereço-do-portal/#convite=CÓDIGO</code> (o mesmo código configurado no portal). Depois disso, esta página mostra o QR code para imprimir.</p>
         </main>
     @endif
 </body>

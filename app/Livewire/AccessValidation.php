@@ -10,6 +10,7 @@ use App\Livewire\Concerns\CapturaDocumentoAssistida;
 use App\Livewire\Concerns\ConferenciaDadosIdentificacao;
 use App\Livewire\Concerns\FluxoGuiadoAtendimento;
 use App\Livewire\Concerns\FotoPelaFacialDoPosto;
+use App\Models\AutorizacaoAcesso;
 use App\Models\CaixaTurno;
 use App\Models\CapturaPlaca;
 use App\Models\Catalogo;
@@ -152,19 +153,29 @@ class AccessValidation extends Component
         $pessoaId = PessoaDoPreCadastro::pessoaExistente($pre)?->id;
 
         // Pré-cadastro de turista aprovado antes desta regra: cria a pessoa agora (pedido de 13/11/2026).
-        if ($pessoaId === null && $usuario->hasPermission('pessoas.gerenciar') && PessoaDoPreCadastro::impedimento($pre) === null) {
+        if ($pessoaId === null && $usuario->hasPermission('pessoas.gerenciar') && PessoaDoPreCadastro::criaPessoaNaAprovacao($pre)) {
             $servico = app(PessoaDoPreCadastro::class);
             $pessoa = $servico->registrar($pre)['pessoa'];
             $servico->usarSelfieComoFoto($pessoa, $pre);
             $pessoaId = $pessoa->id;
         }
 
-        if ($pessoaId !== null) {
+        // Morador sempre passa pelo cadastro rápido: é lá que nasce o vínculo com o endereço.
+        $moradorComCadastro = $pre->access_type === 'morador' && $pessoaId !== null;
+        if ($pessoaId !== null && ! $moradorComCadastro) {
             $this->currentPessoaId = $pessoaId;
             $this->revelarDocumentoAoSelecionar($audit);
             $resultado = 'cadastro_existente';
             if ($pre->access_type === 'turista') {
                 $this->tipoAtendimento = 'turista';
+            } elseif (! $this->tipoDoCadastro()['travado']) {
+                // Visitante e prestador: tipo, endereço e responsável vêm do pré-cadastro para conferência.
+                $this->tipoAtendimento = $pre->access_type;
+                $this->validoAte = $this->validadeDoPreCadastro($pre);
+                if ($pre->access_type === 'visitante') {
+                    $this->imovelAtendimento = $this->codigoDoEndereco($pre);
+                    $this->responsavelAtendimento = (string) $pre->responsible_name;
+                }
             }
             if ($pre->vehicle_plate) {
                 $this->placaInformada = NormalizadorBusca::documento((string) $pre->vehicle_plate);
@@ -176,16 +187,25 @@ class AccessValidation extends Component
             $this->avisoPreCadastro = [
                 'variant' => 'info',
                 'title' => 'Pessoa do pré-cadastro '.$pre->protocol,
-                'message' => 'O cadastro da pessoa foi aberto. Confira o documento original; ao liberar a entrada de turista, o sistema grava 24 h e envia ao terminal facial.',
+                'message' => $pre->access_type === 'turista'
+                    ? 'O cadastro da pessoa foi aberto. Confira o documento original; ao liberar a entrada de turista, o sistema grava 24 h e envia ao terminal facial.'
+                    : 'O cadastro da pessoa foi aberto com os dados do pré-cadastro. Confira o documento original, o endereço e o prazo; o acesso só é gravado e enviado ao terminal facial ao liberar a entrada.',
             ];
         } elseif ($usuario->hasPermission('pessoas.gerenciar')) {
             $this->openQuickRegistration();
+            if ($moradorComCadastro) {
+                // CPF já cadastrado: reutiliza a pessoa (nada é sobrescrito) e só acrescenta o vínculo.
+                $this->quickPessoaExistenteId = $pessoaId;
+            }
             $this->preencherCadastroRapido($pre);
-            $resultado = 'cadastro_rapido';
+            $this->validoAte = $this->validadeDoPreCadastro($pre);
+            $resultado = $moradorComCadastro ? 'cadastro_rapido_pessoa_existente' : 'cadastro_rapido';
             $this->avisoPreCadastro = [
                 'variant' => 'info',
                 'title' => 'Dados do pré-cadastro '.$pre->protocol,
-                'message' => 'Os dados aprovados já estão no cadastro rápido. Confira com o documento original, tire a foto e salve. Nada foi gravado e a entrada não foi liberada.',
+                'message' => $moradorComCadastro
+                    ? 'Esta pessoa já tem cadastro. Confira o documento original e o endereço; ao salvar, ela ganha o vínculo de morador com o endereço. Nada foi gravado e a entrada não foi liberada.'
+                    : 'Os dados aprovados já estão no cadastro rápido. Confira com o documento original, tire a foto e salve. Nada foi gravado e a entrada não foi liberada.',
             ];
         } else {
             $this->busca = $pre->protocol;
@@ -213,15 +233,20 @@ class AccessValidation extends Component
         $this->quickDocument = (string) $pre->document;
         $this->quickPhone = (string) $pre->phone;
         $this->quickBirthDate = (string) $pre->birth_date?->format('Y-m-d');
-        $this->quickAccessType = in_array($pre->access_type, ['visitante', 'prestador', 'turista'], true) ? $pre->access_type : 'visitante';
+        $this->quickAccessType = in_array($pre->access_type, ['visitante', 'prestador', 'turista', 'morador'], true) ? $pre->access_type : 'visitante';
         $this->quickNotes = mb_substr('Pré-cadastro '.$pre->protocol, 0, 200);
         $this->quickEtapa = 'conferencia';
 
         // Prestador e turista: sem responsável nem vínculo com imóvel criados aqui (docs/021).
+        // Morador: o endereço vira o vínculo de morador ao salvar (PO, 15/12/2026).
         if ($this->quickAccessType === 'visitante') {
             $this->quickResponsible = (string) $pre->responsible_name;
-            $imovelId = app(CatalogoDestinos::class)->imovelId($pre->destination_property);
-            $this->quickPropertyCode = $imovelId !== null ? (string) Imovel::query()->whereKey($imovelId)->value('codigo') : '';
+        }
+        if (in_array($this->quickAccessType, ['visitante', 'morador'], true)) {
+            $this->quickPropertyCode = $this->codigoDoEndereco($pre);
+        }
+        if ($this->quickPessoaExistenteId !== null) {
+            $this->quickName = (string) Pessoa::query()->whereKey($this->quickPessoaExistenteId)->value('nome');
         }
 
         // A selfie enviada no pré-cadastro vira a foto da pessoa: não se pede de novo.
@@ -237,6 +262,25 @@ class AccessValidation extends Component
         }
 
         $this->checkQuickDocument();
+    }
+
+    /** Visitante: até quando disse que fica (no máximo 30 dias a partir de agora); senão 24 h. */
+    private function validadeDoPreCadastro(PreRegistration $pre): string
+    {
+        $padrao = now()->addDay();
+        $fim = $pre->access_type === 'visitante' && $pre->period_end !== null && $pre->period_end->greaterThan($padrao)
+            ? $pre->period_end->copy()->min(now()->addDays(AutorizacaoAcesso::PRAZO_MAXIMO_DIAS))
+            : $padrao;
+
+        return $fim->format('Y-m-d\TH:i');
+    }
+
+    /** Código do endereço do pré-cadastro, se ainda estiver ativo no catálogo. */
+    private function codigoDoEndereco(PreRegistration $pre): string
+    {
+        $imovelId = app(CatalogoDestinos::class)->imovelId($pre->destination_property);
+
+        return $imovelId !== null ? (string) Imovel::query()->whereKey($imovelId)->value('codigo') : '';
     }
 
     public function selecionarPessoa(string $pessoaId, AuditService $audit): void

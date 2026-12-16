@@ -18,9 +18,11 @@ use Throwable;
 /**
  * Pré-cadastro aprovado vira pessoa no SDV (pedido do PO de 13/11/2026).
  *
- * - por enquanto o pré-cadastro é só para turista;
- * - a aprovação pela portaria cria a pessoa, que fica no sistema para as
- *   próximas visitas; a selfie enviada vira a foto do cadastro;
+ * - turista: a aprovação pela portaria cria a pessoa, que fica no sistema
+ *   para as próximas visitas; a selfie enviada vira a foto do cadastro;
+ * - visitante, prestador e morador (PO, 15/12/2026): a aprovação NÃO cria a
+ *   pessoa; a Validação abre o cadastro rápido já preenchido (endereço e
+ *   responsável) e o acesso só nasce em "Salvar e enviar para a facial";
  * - CPF já cadastrado: usa a pessoa existente, sem sobrescrever nada;
  * - aprovar NÃO cria autorização nem envia ao terminal facial: as 24 h
  *   começam no "Liberar entrada" da Validação, depois do pagamento.
@@ -36,14 +38,23 @@ class PessoaDoPreCadastro
     /** Motivo que impede aprovar este pré-cadastro, ou null se pode. */
     public static function impedimento(PreRegistration $pre): ?string
     {
-        if ($pre->access_type !== 'turista') {
-            return 'Por enquanto só o pré-cadastro de turista pode ser aprovado. Rejeite ou peça correção.';
+        if (! in_array($pre->access_type, PreRegistration::ACCESS_TYPES, true)) {
+            return 'Tipo de acesso desconhecido. Rejeite ou peça correção.';
+        }
+        if ($pre->requiresProperty() && trim((string) $pre->destination_property) === '') {
+            return 'Informe o endereço antes de aprovar.';
         }
         if (strlen(NormalizadorBusca::digitos((string) $pre->document)) !== 11) {
             return 'O CPF do pré-cadastro precisa ter 11 dígitos para criar a pessoa. Corrija o CPF antes de aprovar.';
         }
 
         return null;
+    }
+
+    /** Só a aprovação de turista cria a pessoa; os demais passam pelo cadastro rápido. */
+    public static function criaPessoaNaAprovacao(PreRegistration $pre): bool
+    {
+        return $pre->access_type === 'turista' && self::impedimento($pre) === null;
     }
 
     /** Pessoa já cadastrada com o CPF do pré-cadastro, se houver. */
@@ -68,6 +79,9 @@ class PessoaDoPreCadastro
     {
         if (($motivo = self::impedimento($pre)) !== null) {
             throw new InvalidArgumentException($motivo);
+        }
+        if (! self::criaPessoaNaAprovacao($pre)) {
+            throw new InvalidArgumentException('Só o pré-cadastro de turista cria a pessoa na aprovação.');
         }
 
         $cpf = NormalizadorBusca::digitos((string) $pre->document);

@@ -296,3 +296,12 @@ Ativação:
 3. Servidor local: `SDV_GESTAO_NUVEM_ENABLED=true` (usa `SDV_PRE_CADASTRO_NUVEM_URL`/`TOKEN`/`IMPLANTACAO_ID`). Depois, `gestao:acesso-remoto` para cada gestor.
 
 Pendências antes da produção: domínio próprio sem a proteção de Preview do Vercel, e a aprovação do PO para ligar `GESTAO_ENABLED` em produção.
+
+## 17. Link de moradores e turista simplificado (pedido do PO em 15/12/2026)
+
+- **Dois links.** O link de sempre (`PORTAL_INVITE_SECRET`, `SDV_PRE_CADASTRO_LINK_PUBLICO`) serve turista, visitante e prestador. O novo link de moradores usa outro código (`PORTAL_INVITE_SECRET_MORADOR` no Vercel e `SDV_PRE_CADASTRO_LINK_MORADORES` no servidor). O portal descobre pelo código qual formulário mostrar; cada link só aceita os seus tipos.
+- **Morador:** tipo fixo, **endereço obrigatório** (lista de endereços ativos publicada pelo servidor), sem data de visita e sem endereço residencial. Chega à fila com 30 dias para conferência.
+- **Turista:** só nome, CPF, documento (foto na hora ou arquivo) e selfie. Data da visita, endereço e veículo não são pedidos; a placa continua na etapa Placa da portaria.
+- **Aprovação:** visitante, prestador e morador agora podem ser aprovados. Só o turista cria a pessoa na aprovação. Para os demais, "Aprovar e validar entrada" abre o cadastro rápido já preenchido (tipo, endereço e responsável); o morador ganha o vínculo com o endereço ao salvar, e o acesso só nasce em "Salvar e enviar para a facial". Visitante ou prestador que já tem cadastro abre a pessoa com tipo, endereço e responsável preenchidos para conferência.
+- **Cartaz:** `/pre-cadastros/divulgacao?para=moradores` mostra o QR do link de moradores.
+- **Visitante** (complemento do PO no mesmo dia): escolhe a casa de destino e informa a data da chegada e **até quando fica** (no máximo 30 dias). A ficha vale até o fim desse dia, e a Validação já traz esse prazo em "Válido até". Endereço de casa não é pedido a ninguém.

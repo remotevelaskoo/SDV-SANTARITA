@@ -252,7 +252,6 @@ test("telefone e dados preenchidos são validados", () => {
         { phone: "abc1234567890" },
         { email: "invalido" },
         { birthDate: "2020-02-31" },
-        { hasVehicle: true, plate: "errada" },
         { privacyAccepted: false },
         { documentType: "pdf" },
     ])
@@ -261,6 +260,35 @@ test("telefone e dados preenchidos são validados", () => {
         normalize({ ...valid, phone: "(12) 99999-1234" }).phone,
         "(12) 99999-1234",
     );
+    const prestador = {
+        ...valid,
+        accessType: "prestador",
+        destinationProperty: "Real",
+    };
+    const destinos = [{ label: "Real", responsible: null }];
+    assert.throws(() =>
+        normalize(
+            { ...prestador, hasVehicle: true, plate: "errada" },
+            destinos,
+        ),
+    );
+});
+test("turista: só nome, CPF, documento e selfie; data, endereço e veículo ficam de fora", () => {
+    const data = normalize({
+        ...valid,
+        visitDate: "data qualquer",
+        address: "Rua X",
+        hasVehicle: true,
+        plate: "errada",
+    });
+    assert.equal(data.visit_date, null);
+    assert.equal(data.address_informed, null);
+    assert.equal(data.vehicle_plate, null);
+    assert.equal(data.vehicle_model, null);
+    const { hasVehicle, visitDate, ...minimo } = valid;
+    assert.equal(normalize(minimo).name, "Pessoa de Teste");
+    for (const change of [{ name: "" }, { cpf: "123" }])
+        assert.throws(() => normalize({ ...minimo, ...change }));
 });
 test("imóvel obrigatório no formulário público para visitante/prestador, sem catálogo fictício", () => {
     assert.throws(() => normalize({ ...valid, accessType: "visitante" }, []));
@@ -276,11 +304,54 @@ test("imóvel obrigatório no formulário público para visitante/prestador, sem
                 ...valid,
                 accessType: "visitante",
                 destinationProperty: "Real",
+                visitEndDate: localDate(),
                 responsibleName: "forjado",
             },
             [{ label: "Real", responsible: "Responsável real" }],
         ).responsible_name,
         "Responsável real",
+    );
+});
+test("visitante informa até quando fica (até 30 dias); endereço de casa não é guardado", () => {
+    const now = new Date("2026-11-11T15:00:00Z");
+    const destinos = [{ label: "Real", responsible: "Responsável real" }];
+    const visitante = (change) =>
+        normalize(
+            {
+                ...valid,
+                accessType: "visitante",
+                destinationProperty: "Real",
+                visitDate: "2026-11-12",
+                visitEndDate: "2026-11-15",
+                address: "Rua de casa, 1",
+                ...change,
+            },
+            destinos,
+            now,
+        );
+    const data = visitante({});
+    assert.equal(data.visit_date, "2026-11-12");
+    assert.equal(data.visit_end_date, "2026-11-15");
+    assert.equal(data.address_informed, null);
+    assert.equal(
+        visitante({ visitEndDate: "2026-11-12" }).visit_end_date,
+        "2026-11-12",
+    );
+    for (const visitEndDate of [
+        undefined,
+        "",
+        "2026-11-11",
+        "2026-12-12",
+        "2026-02-31",
+    ])
+        assert.throws(
+            () => visitante({ visitEndDate }),
+            (error) => error.status === 422,
+        );
+    // Só o visitante tem data de saída.
+    assert.equal(
+        normalize({ ...valid, visitEndDate: "2026-11-15" }).visit_end_date,
+        null,
     );
 });
 test("segredos ausentes/errados não autenticam", () => {
@@ -452,7 +523,9 @@ test("catálogo vem do sistema local; nomes de responsáveis não são públicos
         method: "GET",
         headers: { "x-portal-invite": ctx.invite },
     });
+    assert.equal(config.body.link, "visitante");
     assert.deepEqual(config.body.destinations, {
+        morador: ["Imóvel real de teste", "Imóvel sem responsável"],
         visitante: ["Imóvel real de teste"],
         prestador: ["Imóvel real de teste", "Imóvel sem responsável"],
     });
@@ -484,11 +557,22 @@ test("catálogo vem do sistema local; nomes de responsáveis não são públicos
         method: "GET",
         headers: { "x-portal-invite": ctx.invite },
     });
-    assert.deepEqual(empty.body.destinations, { visitante: [], prestador: [] });
+    assert.deepEqual(empty.body.destinations, {
+        morador: [],
+        visitante: [],
+        prestador: [],
+    });
 });
 test("data prevista da visita: de hoje até 30 dias, sem datas impossíveis", () => {
     const now = new Date("2026-11-11T15:00:00Z");
-    const at = (visitDate) => () => normalize({ ...valid, visitDate }, [], now);
+    const destinos = [{ label: "Real", responsible: null }];
+    const prestador = {
+        ...valid,
+        accessType: "prestador",
+        destinationProperty: "Real",
+    };
+    const at = (visitDate) => () =>
+        normalize({ ...prestador, visitDate }, destinos, now);
     assert.equal(at("2026-11-11")().visit_date, "2026-11-11");
     assert.equal(at("2026-12-11")().visit_date, "2026-12-11");
     for (const day of ["2026-11-10", "2026-12-12", "2026-02-31", "", "amanhã"])
@@ -496,7 +580,8 @@ test("data prevista da visita: de hoje até 30 dias, sem datas impossíveis", ()
     // 23h30 em Brasília já é dia 12 em UTC: a data civil local continua sendo 11.
     const late = new Date("2026-11-12T02:30:00Z");
     assert.equal(
-        normalize({ ...valid, visitDate: "2026-11-11" }, [], late).visit_date,
+        normalize({ ...prestador, visitDate: "2026-11-11" }, destinos, late)
+            .visit_date,
         "2026-11-11",
     );
 });
@@ -594,4 +679,126 @@ test("catálogo só é aceito do nó autenticado e sem rótulos repetidos", asyn
     assert.equal(ok.statusCode, 200);
     assert.equal(ok.body.stored, 2);
     assert.deepEqual(catalogs.get(tenant).itens, itens);
+});
+test("link de moradores: convite próprio, só morador e endereço obrigatório", async () => {
+    const { ctx, rows, objects, catalogs } = context();
+    const handler = portal(() => ctx);
+    const itens = catalogs.get(tenant).itens;
+    // Sem convite de moradores configurado, o código não abre nada.
+    const moradorInvite = "m".repeat(40);
+    assert.equal(
+        (
+            await call(handler, {
+                method: "GET",
+                headers: { "x-portal-invite": moradorInvite },
+            })
+        ).statusCode,
+        401,
+    );
+    ctx.inviteMorador = moradorInvite;
+    const headers = { "x-portal-invite": moradorInvite };
+    const config = await call(handler, { method: "GET", headers });
+    assert.equal(config.statusCode, 200);
+    assert.equal(config.body.link, "morador");
+    assert.ok(!JSON.stringify(config.body).includes("Responsável de teste"));
+    const morador = {
+        ...valid,
+        accessType: "morador",
+        destinationProperty: "Imóvel sem responsável",
+        visitDate: undefined,
+        address: "Rua de fora, 10",
+    };
+    // Endereço obrigatório e precisa estar no catálogo.
+    for (const destinationProperty of [undefined, "", "Rua inventada"])
+        assert.throws(
+            () =>
+                normalize(
+                    { ...morador, destinationProperty },
+                    itens,
+                    new Date(),
+                    "morador",
+                ),
+            (error) => error.status === 422,
+        );
+    const data = normalize(morador, itens, new Date(), "morador");
+    assert.equal(data.access_type, "morador");
+    assert.equal(data.destination_property, "Imóvel sem responsável");
+    assert.equal(data.destination_label, "Imóvel sem responsável");
+    assert.equal(data.responsible_name, null);
+    assert.equal(data.visit_date, null);
+    assert.equal(data.address_informed, null);
+    // Cada link aceita só os seus tipos.
+    assert.throws(
+        () => normalize(valid, itens, new Date(), "morador"),
+        (error) => error.status === 422,
+    );
+    assert.throws(
+        () => normalize(morador, itens),
+        (error) => error.status === 422,
+    );
+    const token = "t".repeat(40);
+    await call(handler, {
+        method: "POST",
+        headers,
+        body: {
+            action: "begin",
+            id,
+            token,
+            receipt: "c".repeat(40),
+            documentType: "cnh",
+        },
+    });
+    const image = await sharp({
+        create: { width: 400, height: 500, channels: 3, background: "#b8c9d9" },
+    })
+        .jpeg()
+        .toBuffer();
+    for (const category of ["documento", "selfie"])
+        objects.set(`${tenant}/${id}/entrada-${category}`, image);
+    // Turista pelo link de moradores é recusado.
+    assert.equal(
+        (
+            await call(handler, {
+                method: "POST",
+                headers,
+                body: { action: "submit", id, token, data: valid },
+            })
+        ).statusCode,
+        422,
+    );
+    const sent = await call(handler, {
+        method: "POST",
+        headers,
+        body: { action: "submit", id, token, data: morador },
+    });
+    assert.equal(sent.statusCode, 200);
+    assert.equal(rows.get(id).dados.access_type, "morador");
+    assert.equal(
+        rows.get(id).dados.destination_property,
+        "Imóvel sem responsável",
+    );
+});
+test("convite de moradores precisa ser diferente dos outros segredos", () => {
+    const base = {
+        PORTAL_ENABLED: "true",
+        SUPABASE_URL: "https://exemplo.supabase.co",
+        SUPABASE_SECRET_KEY: "chave",
+        PORTAL_IMPLANTACAO_ID: tenant,
+        PORTAL_INVITE_SECRET: "i".repeat(40),
+        PORTAL_NODE_SECRET: "n".repeat(40),
+        PORTAL_RATE_SECRET: "r".repeat(40),
+        PORTAL_PRIVACY_TEXT: "Aviso",
+    };
+    assert.equal(configuration(base).inviteMorador, null);
+    assert.equal(
+        configuration({ ...base, PORTAL_INVITE_SECRET_MORADOR: "m".repeat(40) })
+            .inviteMorador,
+        "m".repeat(40),
+    );
+    for (const value of ["i".repeat(40), "n".repeat(40), "curto"])
+        assert.throws(
+            () =>
+                configuration({ ...base, PORTAL_INVITE_SECRET_MORADOR: value }),
+            (error) => error.status === 503,
+        );
 });

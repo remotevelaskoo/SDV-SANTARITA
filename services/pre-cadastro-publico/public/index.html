@@ -84,28 +84,24 @@
                                 name="birthDate"
                                 type="date"
                                 autocomplete="bday" /></label
-                        ><label
-                            >Data prevista da visita<input
+                        ><label id="data-visita"
+                            >Data da chegada<input
                                 name="visitDate"
                                 type="date"
                                 required /></label
+                        ><label id="data-saida" hidden
+                            >Fica até<input
+                                name="visitEndDate"
+                                type="date" /></label
                         ><label id="destino" hidden
-                            >Imóvel de destino<select
-                                name="destinationProperty"
-                            >
-                                <option value="">Selecione o imóvel</option>
+                            ><span id="destino-rotulo">Endereço de destino</span
+                            ><select name="destinationProperty">
+                                <option value="">Selecione o endereço</option>
                             </select></label
                         ><p id="destino-vazio" class="wide" role="status" hidden>
-                            Nenhum imóvel disponível para este tipo de acesso
+                            Nenhum endereço disponível para este tipo de acesso
                             no momento. Procure a administração do condomínio.
-                        </p
-                        ><label class="wide"
-                            >Endereço <small>opcional</small
-                            ><input
-                                name="address"
-                                maxlength="500"
-                                autocomplete="street-address"
-                        /></label>
+                        </p>
                     </div>
                 </section>
                 <section>
@@ -199,7 +195,7 @@
                         <img alt="Prévia: sua fotografia" hidden />
                     </div>
                 </section>
-                <section>
+                <section id="secao-veiculo">
                     <h2><span>04</span> Veículo</h2>
                     <label class="check"
                         ><input name="hasVehicle" type="checkbox" /> Vou chegar

@@ -156,7 +156,70 @@ class PreCadastroAprovarEValidarTest extends TestCase
             ->test(AccessValidation::class)
             ->assertSet('currentPessoaId', $pessoa->id)
             ->assertSet('quickRegistrationOpen', false)
+            ->assertSet('tipoAtendimento', 'visitante')
+            ->assertSet('imovelAtendimento', Imovel::query()->sole()->codigo)
+            ->assertSet('responsavelAtendimento', 'Mariana Souza')
             ->assertSee('Pessoa do pré-cadastro '.$registro->protocol);
+        $this->assertSame(0, AutorizacaoAcesso::query()->count());
+    }
+
+    public function test_visitante_ja_vem_com_o_prazo_de_ate_quando_fica(): void
+    {
+        $registro = $this->preCadastro(['period_start' => now()->startOfDay(), 'period_end' => now()->addDays(5)->startOfDay()]);
+        $registro->update(['status' => 'aprovado']);
+
+        Livewire::withQueryParams(['pre-cadastro' => $registro->id])
+            ->actingAs($this->operador('validacao.registrar', 'pessoas.gerenciar'))
+            ->test(AccessValidation::class)
+            ->assertSet('quickAccessType', 'visitante')
+            ->assertSet('validoAte', now()->addDays(5)->startOfDay()->format('Y-m-d\TH:i'));
+    }
+
+    public function test_morador_abre_o_cadastro_rapido_com_endereco_e_salvar_cria_o_vinculo(): void
+    {
+        // PO, 15/12/2026: link de moradores com endereço obrigatório.
+        $registro = $this->preCadastro(['access_type' => 'morador', 'responsible_name' => null, 'vehicle_plate' => null]);
+        $registro->update(['status' => 'aprovado']);
+        $imovel = Imovel::query()->sole();
+
+        Livewire::withQueryParams(['pre-cadastro' => $registro->id])
+            ->actingAs($this->operador('validacao.registrar', 'pessoas.gerenciar'))
+            ->test(AccessValidation::class)
+            ->assertSet('quickRegistrationOpen', true)
+            ->assertSet('quickAccessType', 'morador')
+            ->assertSet('quickPropertyCode', $imovel->codigo)
+            ->assertSet('quickResponsible', '')
+            ->call('saveQuickRegistration')
+            ->assertHasNoErrors();
+
+        $pessoaId = PessoaDocumento::query()->where('valor_normalizado', '12345678909')->value('pessoa_id');
+        $this->assertNotNull($pessoaId);
+        $this->assertTrue(Vinculo::query()->where('pessoa_id', $pessoaId)->where('imovel_id', $imovel->id)->where('tipo', 'morador')->exists());
+        $this->assertSame(0, AutorizacaoAcesso::query()->count());
+    }
+
+    public function test_morador_ja_cadastrado_reaproveita_a_pessoa_e_so_ganha_o_vinculo(): void
+    {
+        $registro = $this->preCadastro(['access_type' => 'morador', 'responsible_name' => null, 'vehicle_plate' => null]);
+        $registro->update(['status' => 'aprovado']);
+        $pessoa = Pessoa::factory()->create(['nome' => 'Paula Antiga']);
+        PessoaDocumento::factory()->for($pessoa)->create(['valor_normalizado' => '12345678909', 'valor_apresentacao' => '123.456.789-09']);
+        $imovel = Imovel::query()->sole();
+
+        Livewire::withQueryParams(['pre-cadastro' => $registro->id])
+            ->actingAs($this->operador('validacao.registrar', 'pessoas.gerenciar'))
+            ->test(AccessValidation::class)
+            ->assertSet('quickRegistrationOpen', true)
+            ->assertSet('quickPessoaExistenteId', $pessoa->id)
+            ->assertSet('quickName', 'Paula Antiga')
+            ->assertSet('quickDuplicateFound', false)
+            ->call('saveQuickRegistration')
+            ->assertHasNoErrors();
+
+        $this->assertSame(1, PessoaDocumento::query()->where('valor_normalizado', '12345678909')->count());
+        $this->assertSame(0, Pessoa::query()->where('nome', 'Paula Sintética')->count(), 'Nenhuma pessoa nova.');
+        $this->assertSame('Paula Antiga', $pessoa->fresh()->nome);
+        $this->assertTrue(Vinculo::query()->where('pessoa_id', $pessoa->id)->where('imovel_id', $imovel->id)->where('tipo', 'morador')->exists());
     }
 
     public function test_pre_cadastro_nao_aprovado_ou_de_outra_implantacao_nao_carrega_nada(): void
