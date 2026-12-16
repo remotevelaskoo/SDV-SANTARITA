@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Concerns;
 
+use App\Models\Imovel;
 use App\Models\Pessoa;
 use App\Models\PessoaContato;
 use App\Models\PessoaDocumento;
+use App\Models\Vinculo;
 use App\Services\AuditService;
 use App\Support\NormalizadorBusca;
 use Illuminate\Support\Facades\Auth;
@@ -16,8 +18,9 @@ use Livewire\Attributes\Locked;
  * Conferência e correção dos dados da pessoa na identificação da Validação
  * de Entrada. O porteiro vê os dados do cadastro e, com permissão de
  * gerenciar pessoas, corrige ali mesmo: nome, nome social, nascimento, CPF,
- * telefone e e-mail. Documento e contato anteriores são encerrados, não
- * apagados; a auditoria guarda só os nomes dos campos alterados.
+ * telefone, e-mail e endereço (código do imóvel). Documento, contato e
+ * vínculo anteriores são encerrados, não apagados; a auditoria guarda só os
+ * nomes dos campos alterados.
  */
 trait ConferenciaDadosIdentificacao
 {
@@ -40,7 +43,10 @@ trait ConferenciaDadosIdentificacao
 
     public string $identEmail = '';
 
-    /** @return array{nome: string, nome_social: ?string, nascimento: ?string, cpf: ?string, telefone: ?string, email: ?string}|null */
+    /** Código do imóvel do endereço da pessoa (vínculo vigente). */
+    public string $identEndereco = '';
+
+    /** @return array{nome: string, nome_social: ?string, nascimento: ?string, cpf: ?string, telefone: ?string, email: ?string, endereco: ?string}|null */
     #[Computed]
     public function dadosIdentificacao(): ?array
     {
@@ -56,6 +62,7 @@ trait ConferenciaDadosIdentificacao
             'cpf' => $this->cpfVigente($pessoa)?->valor_apresentacao,
             'telefone' => $this->contatoVigente($pessoa, 'telefone')?->valor,
             'email' => $this->contatoVigente($pessoa, 'email')?->valor,
+            'endereco' => $this->vinculoVigente($pessoa)?->imovel?->label(),
         ];
     }
 
@@ -84,6 +91,7 @@ trait ConferenciaDadosIdentificacao
         $this->identCpf = (string) $this->cpfVigente($pessoa)?->valor_apresentacao;
         $this->identTelefone = (string) $this->contatoVigente($pessoa, 'telefone')?->valor;
         $this->identEmail = (string) $this->contatoVigente($pessoa, 'email')?->valor;
+        $this->identEndereco = (string) $this->vinculoVigente($pessoa)?->imovel?->codigo;
     }
 
     /** CPF ditado na correção dos dados: só aceita 11 dígitos. */
@@ -104,7 +112,7 @@ trait ConferenciaDadosIdentificacao
     {
         $this->editandoIdentificacao = false;
         $this->identVersao = null;
-        $this->resetErrorBag(['identNome', 'identNomeSocial', 'identNascimento', 'identCpf', 'identTelefone', 'identEmail']);
+        $this->resetErrorBag(['identNome', 'identNomeSocial', 'identNascimento', 'identCpf', 'identTelefone', 'identEmail', 'identEndereco']);
     }
 
     public function salvarIdentificacao(AuditService $audit): void
@@ -118,6 +126,7 @@ trait ConferenciaDadosIdentificacao
             'identCpf' => ['nullable', 'string', 'max:20'],
             'identTelefone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9()+\-.\s]+$/'],
             'identEmail' => ['nullable', 'email', 'max:120'],
+            'identEndereco' => ['nullable', 'string', 'max:40'],
         ], [
             'required' => 'Preencha este campo.',
             'min' => 'Informe um valor válido.',
@@ -196,6 +205,24 @@ trait ConferenciaDadosIdentificacao
                 }
             }
 
+            $vinculo = $this->vinculoVigente($pessoa);
+            $codigoNovo = strtoupper(trim($this->identEndereco));
+            if (strtoupper((string) $vinculo?->imovel?->codigo) !== $codigoNovo) {
+                if ($codigoNovo === '') {
+                    $this->addError('identEndereco', 'O endereço não pode ser apagado aqui. Corrija o código se estiver errado.');
+
+                    return null;
+                }
+                $imovel = Imovel::query()->whereRaw('upper(codigo) = ?', [$codigoNovo])->first();
+                if ($imovel === null) {
+                    $this->addError('identEndereco', 'Imóvel não encontrado com este código.');
+
+                    return null;
+                }
+                $this->trocarEnderecoIdentificacao($pessoa, $vinculo, $imovel);
+                $alterados[] = 'endereco';
+            }
+
             if ($alterados !== []) {
                 $pessoa->forceFill([
                     'nome' => $nome,
@@ -228,6 +255,9 @@ trait ConferenciaDadosIdentificacao
         $this->identVersao = null;
         $this->dadosIdentificacaoSalvos = $alterados !== [];
         unset($this->currentPerson, $this->dadosIdentificacao);
+        if (method_exists($this, 'ficha')) {
+            unset($this->ficha); // vínculos da ficha em Pessoas
+        }
     }
 
     private function encerrarEdicaoIdentificacao(): void
@@ -254,6 +284,48 @@ trait ConferenciaDadosIdentificacao
             ->whereNull('ended_at')
             ->latest('started_at')
             ->first();
+    }
+
+    /** Vínculo com imóvel em vigor agora (o mais recente, se houver mais de um). */
+    private function vinculoVigente(Pessoa $pessoa): ?Vinculo
+    {
+        return Vinculo::query()
+            ->where('pessoa_id', $pessoa->id)
+            ->where('status', 'ativo')
+            ->where(fn ($q) => $q->whereNull('ended_at')->orWhere('ended_at', '>', now()))
+            ->with('imovel')
+            ->latest('started_at')
+            ->first();
+    }
+
+    /**
+     * Endereço corrigido: o vínculo anterior é encerrado (fica no histórico) e
+     * um novo nasce no imóvel certo, com o mesmo tipo, papel e prazo. Quem não
+     * tinha endereço (cadastro rápido sem imóvel) ganha vínculo de morador.
+     */
+    private function trocarEnderecoIdentificacao(Pessoa $pessoa, ?Vinculo $anterior, Imovel $imovel): void
+    {
+        $agora = now();
+        $fimPrevisto = $anterior?->ended_at; // prazo do vínculo antigo vale para o novo
+
+        if ($anterior !== null) {
+            // Vínculo que ainda não começou não pode terminar antes do início.
+            $fim = $anterior->started_at->greaterThanOrEqualTo($agora) ? $anterior->started_at->copy()->addSecond() : $agora;
+            $anterior->forceFill(['status' => 'encerrado', 'ended_at' => $fim, 'versao' => $anterior->versao + 1])->save();
+        }
+
+        Vinculo::query()->create([
+            'pessoa_id' => $pessoa->id,
+            'imovel_id' => $imovel->id,
+            'tipo' => $anterior?->tipo ?? 'morador',
+            'papel' => $anterior?->papel ?? 'outro',
+            'status' => 'ativo',
+            'origem' => 'cadastro_manual',
+            'started_at' => $agora,
+            'ended_at' => $fimPrevisto,
+            'versao' => 1,
+            'created_by' => Auth::id(),
+        ]);
     }
 
     /** O contato anterior é encerrado, não apagado. */

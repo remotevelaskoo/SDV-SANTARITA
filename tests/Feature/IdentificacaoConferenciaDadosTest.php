@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Livewire\AccessValidation;
+use App\Livewire\PessoaConsulta;
 use App\Models\AuditoriaEvento;
+use App\Models\Imovel;
 use App\Models\Pessoa;
 use App\Models\PessoaContato;
 use App\Models\PessoaDocumento;
+use App\Models\Vinculo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -168,5 +171,92 @@ class IdentificacaoConferenciaDadosTest extends TestCase
         $this->tela($this->pessoa())
             ->call('editarIdentificacao')
             ->assertForbidden();
+    }
+
+    public function test_cadastro_sem_endereco_ganha_endereco_de_morador_na_correcao(): void
+    {
+        $pessoa = $this->pessoa();
+        Imovel::factory()->create(['codigo' => 'SRA-A-102']);
+
+        $this->tela($pessoa, 'pessoas.gerenciar')
+            ->assertSee('Sem endereço')
+            ->call('editarIdentificacao')
+            ->assertSet('identEndereco', '')
+            ->set('identEndereco', 'sra-a-102')
+            ->call('salvarIdentificacao')
+            ->assertHasNoErrors()
+            ->assertSet('editandoIdentificacao', false)
+            ->assertSee('SRA-A-102');
+
+        $vinculo = Vinculo::query()->where('pessoa_id', $pessoa->id)->sole();
+        $this->assertSame('morador', $vinculo->tipo);
+        $this->assertTrue($vinculo->ativo());
+        $this->assertSame(2, $pessoa->fresh()->versao);
+        $evento = AuditoriaEvento::query()->where('action', 'pessoa_atualizada')->where('entity_id', $pessoa->id)->sole();
+        $this->assertSame(['endereco'], $evento->context->metadata['campos']);
+    }
+
+    public function test_endereco_errado_e_trocado_e_o_anterior_fica_no_historico(): void
+    {
+        $pessoa = $this->pessoa();
+        $errado = Imovel::factory()->create(['codigo' => 'SRA-A-101']);
+        $certo = Imovel::factory()->create(['codigo' => 'SRA-B-201']);
+        $antigo = Vinculo::query()->create([
+            'pessoa_id' => $pessoa->id, 'imovel_id' => $errado->id, 'tipo' => 'inquilino', 'papel' => 'outro',
+            'status' => 'ativo', 'origem' => 'cadastro_manual', 'started_at' => now()->subDay(), 'versao' => 1,
+        ]);
+
+        $this->tela($pessoa, 'pessoas.gerenciar')
+            ->call('editarIdentificacao')
+            ->assertSet('identEndereco', 'SRA-A-101')
+            ->set('identEndereco', 'SRA-B-201')
+            ->call('salvarIdentificacao')
+            ->assertHasNoErrors();
+
+        $antigo->refresh();
+        $this->assertSame('encerrado', $antigo->status);
+        $this->assertNotNull($antigo->ended_at);
+        $novo = Vinculo::query()->where('pessoa_id', $pessoa->id)->where('imovel_id', $certo->id)->sole();
+        $this->assertSame('inquilino', $novo->tipo);
+        $this->assertTrue($novo->ativo());
+    }
+
+    public function test_endereco_inexistente_ou_apagado_e_recusado(): void
+    {
+        $pessoa = $this->pessoa();
+        $imovel = Imovel::factory()->create(['codigo' => 'SRA-A-101']);
+        Vinculo::query()->create([
+            'pessoa_id' => $pessoa->id, 'imovel_id' => $imovel->id, 'tipo' => 'morador', 'papel' => 'outro',
+            'status' => 'ativo', 'origem' => 'cadastro_manual', 'started_at' => now()->subDay(), 'versao' => 1,
+        ]);
+
+        $this->tela($pessoa, 'pessoas.gerenciar')
+            ->call('editarIdentificacao')
+            ->set('identEndereco', 'NAO-EXISTE')
+            ->call('salvarIdentificacao')
+            ->assertHasErrors('identEndereco')
+            ->set('identEndereco', '')
+            ->call('salvarIdentificacao')
+            ->assertHasErrors('identEndereco');
+
+        $this->assertSame(1, Vinculo::query()->where('pessoa_id', $pessoa->id)->count());
+        $this->assertSame(1, $pessoa->fresh()->versao);
+    }
+
+    public function test_endereco_corrigido_pela_ficha_em_pessoas(): void
+    {
+        $pessoa = $this->pessoa();
+        Imovel::factory()->create(['codigo' => 'SRA-A-102']);
+
+        Livewire::actingAs($this->usuarioCom('validacao.registrar', 'pessoas.gerenciar'))
+            ->test(PessoaConsulta::class)
+            ->call('abrir', $pessoa->id)
+            ->call('editarIdentificacao')
+            ->set('identEndereco', 'SRA-A-102')
+            ->call('salvarIdentificacao')
+            ->assertHasNoErrors()
+            ->assertDontSee('Nenhum vínculo com imóvel.');
+
+        $this->assertTrue(Vinculo::query()->where('pessoa_id', $pessoa->id)->sole()->ativo());
     }
 }
