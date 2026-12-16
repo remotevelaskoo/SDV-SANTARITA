@@ -359,6 +359,7 @@
                         </div>
                         <x-ui.field id="ident-telefone" type="tel" label="Telefone" wire:model="identTelefone" :error="$errors->first('identTelefone')" help="Com DDD. Deixe em branco se não houver." />
                         <x-ui.field id="ident-email" type="email" label="E-mail" wire:model="identEmail" :error="$errors->first('identEmail')" />
+                        <x-ui.field id="ident-endereco" label="Endereço (código do imóvel)" wire:model="identEndereco" placeholder="SRA-A-102" :error="$errors->first('identEndereco')" help="Corrija ou informe o endereço. Quem estava sem endereço vira morador deste imóvel; o vínculo anterior fica no histórico." />
                     </div>
                     <div class="equipamento-management-acoes">
                         <x-ui.button variant="ghost" size="sm" wire:click="cancelarEdicaoIdentificacao">Cancelar</x-ui.button>
@@ -373,6 +374,7 @@
                         <div @class(['is-ok' => $dadosIdent['cpf']])><dt>@if ($dadosIdent['cpf'])<x-icon name="check-circle" /> @endif CPF</dt><dd>{{ $dadosIdent['cpf'] ? ($documentRevealed ? $dadosIdent['cpf'] : \App\Support\NormalizadorBusca::mascararDocumento($dadosIdent['cpf'])) : 'Não informado' }}</dd></div>
                         <div @class(['is-ok' => $dadosIdent['telefone']])><dt>@if ($dadosIdent['telefone'])<x-icon name="check-circle" /> @endif Telefone</dt><dd>{{ $dadosIdent['telefone'] ?? 'Não informado' }}</dd></div>
                         <div @class(['is-ok' => $dadosIdent['email']])><dt>@if ($dadosIdent['email'])<x-icon name="check-circle" /> @endif E-mail</dt><dd>{{ $dadosIdent['email'] ?? 'Não informado' }}</dd></div>
+                        <div @class(['is-ok' => $dadosIdent['endereco']])><dt>@if ($dadosIdent['endereco'])<x-icon name="check-circle" /> @endif Endereço</dt><dd>{{ $dadosIdent['endereco'] ?? 'Sem endereço' }}</dd></div>
                     </dl>
                 @endif
             </section>
