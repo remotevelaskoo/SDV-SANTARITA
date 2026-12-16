@@ -49,7 +49,8 @@ class ColetorEventos
                     'id_externo_evento' => $evento->idExterno,
                     'hash_payload' => $hash,
                     'tipo' => mb_substr($evento->tipo, 0, 60),
-                    'direcao' => $evento->direcao,
+                    // Sem direção no evento, vale a do terminal no momento da coleta.
+                    'direcao' => $evento->direcao ?? $equipamento->direcao?->value,
                     'resultado_equipamento' => $evento->resultado,
                     'referencia_credencial_externa' => $evento->referenciaCredencialExterna,
                     'ocorrido_no_equipamento_em' => $evento->ocorridoEm,

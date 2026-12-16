@@ -116,6 +116,10 @@ return [
     // Divergência de relógio acima deste valor é registrada no evento recebido.
     'tolerancia_relogio_segundos' => 120,
 
+    // Histórico de passagens nas faciais: a cada quantos minutos o servidor lê
+    // os eventos de cada terminal ativo. 0 desliga a coleta automática.
+    'coleta_eventos_minutos' => (int) env('SDV_INTEGRACAO_COLETA_EVENTOS_MINUTOS', 2),
+
     'hikvision' => [
         // Matriz de homologação: firmware informado pelo terminal em
         // deviceInfo ("versão build") => estado de cada capacidade, com a
@@ -145,6 +149,9 @@ return [
                 // (pessoa reconhecida no terminal) e aprovada pelo PO em 23/11/2026.
                 // O envio de foto ainda depende de SDV_INTEGRACAO_FOTO_FACIAL=true.
                 'credencial_facial' => 'homologada',
+                // Histórico de passagens (AcsEvent, só leitura), 15/12/2026. Formato do
+                // guia oficial ISAPI; conferir a primeira coleta nos terminais reais.
+                'coletar_eventos' => 'homologada',
             ];
 
             // Mesma versão V3.18.0 em outros builds, liberados com o perfil do

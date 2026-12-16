@@ -173,7 +173,7 @@ terminal que declara `false` vence o perfil. Firmware fora da matriz não execut
 | Consultar capacidades | homologada | `AccessControl/capabilities` |
 | Capturar imagem | homologada | §6 |
 | Abertura remota (porta 1) | homologada como comando aceito | §7 |
-| Coletar e receber eventos | detectada, não implementada | `isSupportAcsEvent=true` |
+| Coletar eventos (passagens) | implementada em 15/12/2026, conferir a primeira coleta nos terminais reais | `isSupportAcsEvent=true`; §13 |
 | Gerenciar pessoas | detectada, não implementada | `isSupportUserInfo=true` |
 | Sincronizar, consultar e revogar credencial | detectadas, não implementadas | `isSupportUserInfo`, `isSupportUserInfoDetailDelete` |
 | Credencial facial | bloqueada | ADR-013 |
@@ -225,7 +225,7 @@ acionamento do relé autorizado pelo responsável.
 |---|---|
 | Sensor e prova de passagem física | escolha do ponto e do sensor |
 | Contato seco e pulso na cancela/catraca real | diagrama elétrico do ponto (PEN-ADR-016-005) |
-| Eventos do terminal | implementação e homologação (PEN-ADR-016-003) |
+| Eventos do terminal | coleta por consulta implementada (§13); falta conferir nos terminais reais; recebimento em tempo real (alertStream/HttpHost) não implementado |
 | Pessoas, sincronização e revogação | implementação, ADR-013 e política de privacidade |
 | Operação offline | ADR-008 |
 | Cofre de segredos de produção | PEN-ADR-009-001 |
@@ -302,3 +302,28 @@ ponto desfaz a homologação do relé.
 A abertura operacional (`SDV_INTEGRACAO_ABERTURA_REMOTA`) continua desligada: este roteiro é só
 homologação em bancada. A liberação de pessoas pela portaria é outro fluxo, com permissão e
 configuração próprias: ver [SDV-OPE-017](017_LIBERACAO_MANUAL_OPERACIONAL.md) e o ADR-017.
+
+## 13. Histórico de passagens (coleta de eventos)
+
+Implementado em 15/12/2026 a pedido do PO: tela **Passagens nas faciais** (menu Operação),
+com data e hora, pessoa, facial e ponto, entrada ou saída, liberado ou negado e modo.
+
+- Endpoint: `POST /ISAPI/AccessControl/AcsEvent?format=json` com `AcsEventCond`
+  (`searchID`, `searchResultPosition`, `maxResults` 30, `major` 5, `minor` 0, `startTime`,
+  `endTime` no fuso do terminal). Resposta em `AcsEvent` (`responseStatusStrg` OK, MORE,
+  NO MATCH; `numOfMatches`; `InfoList`). Formato do guia oficial ISAPI "Access Control on
+  Person"; o terminal declara `isSupportAcsEvent=true`. Só leitura.
+- Coleta: `integracoes:coletar-passagens`, agendado a cada
+  `SDV_INTEGRACAO_COLETA_EVENTOS_MINUTOS` (padrão 2; 0 desliga), uma coleta por vez por
+  terminal ativo, pela outbox, com tentativa única (a próxima coleta é a retentativa) e sem
+  auditoria por leitura (a ocorrência técnica fica). A primeira coleta volta 72 h; as
+  seguintes partem do instante do último evento lido, até 10 páginas por vez.
+- Deduplicação: `serialNo@hora` por terminal (o serial pode recomeçar quando a memória enche).
+- Eventos só de porta (minor 21–28 e 37) ficam de fora. Liberado: minor 1, 2, 38, 75, 77, 101.
+  Negado: 3, 6, 7, 8, 9, 39, 76, 102. Outros: "outro".
+- Não são guardados nome, foto (`pictureURL`) nem cartão vindos do terminal: a pessoa é
+  identificada pelo `employeeNoString` (UUID da credencial sem hífens) e o nome vem do SDV.
+- Terminal ainda sem a capacidade registrada recebe uma consulta de capacidades por dia,
+  para a coleta começar sozinha depois da atualização.
+- A conferir na primeira coleta real: minors que o V3.18.0 usa de fato e o campo de pessoa
+  (`employeeNoString`).

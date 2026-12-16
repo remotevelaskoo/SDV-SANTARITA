@@ -19,6 +19,7 @@ use App\Livewire\ForgotPassword;
 use App\Livewire\ImplantacaoSelection;
 use App\Livewire\Login;
 use App\Livewire\PackageManagement;
+use App\Livewire\PassagensFaciais;
 use App\Livewire\PerfilManagement;
 use App\Livewire\PersonRegistration;
 use App\Livewire\PessoaConsulta;
@@ -92,6 +93,7 @@ Route::get('/portaria', Portaria::class)->middleware(['auth', 'permissao:validac
 Route::get('/portaria/relatorio-final', RelatorioFinalPortaria::class)->middleware(['auth', 'permissao:validacao.registrar'])->name('portaria.relatorio-final');
 Route::get('/validacao', AccessValidation::class)->middleware(['auth', 'permissao:validacao.registrar'])->name('validation');
 Route::get('/entradas-saidas', AccessHistory::class)->middleware(['auth', 'permissao:validacao.registrar'])->name('access-history');
+Route::get('/passagens-faciais', PassagensFaciais::class)->middleware(['auth', 'permissao:validacao.registrar'])->name('passagens-faciais');
 Route::get('/pre-cadastros', PreRegistrationQueue::class)->middleware(['auth', 'permissao:pre-registro.analisar'])->name('pre-registrations');
 Route::get('/pre-cadastros/divulgacao', PreCadastroDivulgacaoController::class)->middleware(['auth', 'permissao:pre-registro.analisar'])->name('pre-registrations.share');
 Route::get('/pre-cadastros/{preRegistration}/analise', PreRegistrationReview::class)->middleware(['auth', 'permissao:pre-registro.analisar'])->name('pre-registrations.review');
