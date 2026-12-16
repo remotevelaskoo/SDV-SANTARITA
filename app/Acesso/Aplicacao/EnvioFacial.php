@@ -142,9 +142,107 @@ class EnvioFacial
         return new ResultadoEnvioFacialTodos($itens);
     }
 
-    public function enviar(Pessoa $pessoa, string $terminalId, User $ator, ?AutorizacaoAcesso $autorizacao = null): ResultadoEnvioFacial
+    /**
+     * Botão "Sincronizar com as faciais" da ficha da pessoa (PO, 16/12/2026).
+     *
+     * Reenvia o que o SDV já autoriza a todas as faciais ativas: serve para a
+     * facial que ficou sem o cadastro, para a que estava fora da rede e para
+     * a que acabou de ser instalada. Não cria liberação nova:
+     * - quem já foi enviado alguma vez com a autorização atual é sincronizado
+     *   sem exigir caixa aberto (é correção, não liberação);
+     * - quem nunca foi enviado com a autorização atual segue a regra normal
+     *   da liberação, com caixa aberto (regra do PO de 14/11/2026).
+     * Cada terminal continua com as próprias travas (relógio, pessoa
+     * bloqueada, autorização vigente) e com a idempotência do envio.
+     */
+    public function sincronizar(Pessoa $pessoa, User $ator): ResultadoEnvioFacialTodos
     {
-        if ($this->caixaFechadoPara($ator)) {
+        if ($pessoa->status === SituacaoPessoa::STATUS_BLOQUEADO) {
+            return new ResultadoEnvioFacialTodos([], $this->recusar($pessoa, '', 'pessoa_bloqueada', 'Pessoa bloqueada: não é enviada às faciais até ser desbloqueada.'));
+        }
+        if ($pessoa->status !== 'ativo') {
+            return new ResultadoEnvioFacialTodos([], $this->recusar($pessoa, '', 'pessoa_inativa', 'A pessoa não está ativa no SDV.'));
+        }
+
+        try {
+            $autorizacao = $this->autorizacaoPara($pessoa, $ator);
+        } catch (RegraIntegracaoViolada $e) {
+            return new ResultadoEnvioFacialTodos([], $this->recusar($pessoa, '', $e->codigo, $e->getMessage()));
+        }
+        if ($autorizacao === null || ! $autorizacao->vigente()) {
+            return new ResultadoEnvioFacialTodos([], $this->recusar($pessoa, '', 'sem_autorizacao', 'A pessoa não tem autorização vigente. Confira o vínculo com o imóvel ou registre a visita.'));
+        }
+
+        if (! $this->jaEnviada($autorizacao)) {
+            return $this->enviarParaTodos($pessoa, $ator, $autorizacao);
+        }
+
+        $terminais = $this->terminaisPara($ator);
+        if ($terminais->isEmpty()) {
+            return ResultadoEnvioFacialTodos::semTerminal();
+        }
+
+        $this->audit->record(
+            action: 'facial_sincronizacao_solicitada',
+            module: 'pessoas',
+            entityType: 'pessoas',
+            entityId: $pessoa->id,
+            metadata: ['autorizacao_id' => $autorizacao->id, 'terminais' => $terminais->pluck('id')->all()],
+        );
+
+        $itens = [];
+        foreach ($terminais as $terminal) {
+            $itens[] = ['id' => $terminal['id'], 'nome' => $terminal['nome'], 'resultado' => $this->enviar($pessoa, $terminal['id'], $ator, $autorizacao, exigirCaixa: false)];
+        }
+
+        return new ResultadoEnvioFacialTodos($itens);
+    }
+
+    /** A credencial da autorização atual já foi pedida a algum terminal? */
+    private function jaEnviada(AutorizacaoAcesso $autorizacao): bool
+    {
+        return CredencialSincronizacao::query()
+            ->whereIn('credencial_id', CredencialAcesso::query()->where('autorizacao_id', $autorizacao->id)->select('id'))
+            ->exists();
+    }
+
+    /**
+     * Situação da pessoa em cada facial ativa, inclusive nas que ainda não
+     * receberam nada (para a ficha mostrar onde falta).
+     *
+     * @return Collection<int, array{id: string, nome: string, ponto: string, estado: string, foto: ?string, erro: ?string, atualizado: ?string}>
+     */
+    public function situacaoNasFaciais(Pessoa $pessoa, User $operador): Collection
+    {
+        $credenciais = CredencialAcesso::query()->where('pessoa_id', $pessoa->id)->pluck('id');
+        $vigente = rescue(fn () => $this->autorizacoes->vigentePara($pessoa), null, false);
+        $credencialAtual = $vigente !== null
+            ? CredencialAcesso::query()->where('autorizacao_id', $vigente->id)->where('tipo', CredencialAcesso::TIPO_CADASTRO)->value('id')
+            : null;
+
+        $sincronizacoes = CredencialSincronizacao::query()->whereIn('credencial_id', $credenciais)->latest('updated_at')->get();
+        $fotos = FotoFacialSincronizacao::query()->where('pessoa_id', $pessoa->id)->get()
+            ->keyBy(fn (FotoFacialSincronizacao $f) => $f->equipamento_id.'|'.$f->credencial_id);
+
+        return $this->terminaisPara($operador)->map(function (array $terminal) use ($sincronizacoes, $fotos, $credencialAtual): array {
+            $doTerminal = $sincronizacoes->where('equipamento_id', $terminal['id']);
+            $registro = $credencialAtual !== null ? $doTerminal->firstWhere('credencial_id', $credencialAtual) : $doTerminal->first();
+
+            return [
+                'id' => $terminal['id'],
+                'nome' => $terminal['nome'],
+                'ponto' => $terminal['ponto'],
+                'estado' => $registro?->estado->value ?? 'nao_enviado',
+                'foto' => $registro !== null ? $fotos->get($terminal['id'].'|'.$registro->credencial_id)?->estado->value : null,
+                'erro' => $registro?->erro_sanitizado,
+                'atualizado' => $registro?->updated_at?->format('d/m/Y H:i'),
+            ];
+        });
+    }
+
+    public function enviar(Pessoa $pessoa, string $terminalId, User $ator, ?AutorizacaoAcesso $autorizacao = null, bool $exigirCaixa = true): ResultadoEnvioFacial
+    {
+        if ($exigirCaixa && $this->caixaFechadoPara($ator)) {
             return $this->recusar($pessoa, $terminalId, 'caixa_fechado', self::MENSAGEM_CAIXA_FECHADO);
         }
 
