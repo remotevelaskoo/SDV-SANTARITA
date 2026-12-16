@@ -185,12 +185,14 @@ function somarPeriodo(periodo) {
         contribuicoes: { pagas: 0, nao_contribui: 0, isentas: 0 },
         acessos: { entradas: 0, saidas: 0, negados: 0, pendentes: 0, pessoas: 0 },
         cadastros: { pessoas_novas: 0, pre_cadastros_recebidos: 0, pre_cadastros_aguardando: 0 },
+        faciais: { entradas: 0, saidas: 0, negadas: 0, por_facial: [] },
         caixas: [],
         pessoas: [],
     };
     const caixas = new Map();
+    const faciais = new Map();
     for (const { dados: d } of dias) {
-        for (const grupo of ["arrecadacao", "contribuicoes", "acessos", "cadastros"]) {
+        for (const grupo of ["arrecadacao", "contribuicoes", "acessos", "cadastros", "faciais"]) {
             for (const [k, v] of Object.entries(d[grupo] ?? {})) {
                 if (typeof v === "number" && k in soma[grupo]) soma[grupo][k] = arred(soma[grupo][k] + v);
             }
@@ -198,10 +200,17 @@ function somarPeriodo(periodo) {
         for (const [f, v] of Object.entries(d.arrecadacao?.por_forma ?? {})) {
             soma.arrecadacao.por_forma[f] = arred((soma.arrecadacao.por_forma[f] ?? 0) + v);
         }
+        for (const f of d.faciais?.por_facial ?? []) {
+            const chave = `${f.facial}|${f.ponto ?? ""}`;
+            const atual = faciais.get(chave) ?? { ...f, entradas: 0, saidas: 0, negadas: 0 };
+            for (const k of ["entradas", "saidas", "negadas"]) atual[k] += f[k] ?? 0;
+            faciais.set(chave, atual);
+        }
         for (const cx of d.caixas ?? []) caixas.set(`${cx.operador}|${cx.aberto_em}`, cx);
         soma.pessoas.push(...(d.pessoas ?? []));
     }
     soma.cadastros.pre_cadastros_aguardando = dias.at(-1).dados.cadastros?.pre_cadastros_aguardando ?? 0;
+    soma.faciais.por_facial = [...faciais.values()].sort((x, y) => x.facial.localeCompare(y.facial));
     soma.caixas = [...caixas.values()].sort((x, y) => (x.aberto_em ?? "").localeCompare(y.aberto_em ?? ""));
     soma.pessoas.sort((x, y) => (y.hora ?? "").localeCompare(x.hora ?? ""));
     return soma;
@@ -248,7 +257,7 @@ function desenhar() {
             : "O servidor da portaria ainda não enviou números para este dia.";
         $("atualizado").textContent = "";
         $("colaborador").replaceChildren(opcao("", "Todos", true));
-        for (const id of ["numeros", "caixas", "pessoas", "pizza-formas", "pizza-colaboradores", "pizza-contribuicoes"]) {
+        for (const id of ["numeros", "numeros-faciais", "faciais", "caixas", "pessoas", "pizza-formas", "pizza-colaboradores", "pizza-contribuicoes"]) {
             $(id).replaceChildren();
         }
         $("total").textContent = real.format(0);
@@ -321,13 +330,39 @@ function desenhar() {
     const ac = d.acessos ?? {};
     const cad = d.cadastros ?? {};
     $("numeros").replaceChildren(
-        cartao("Entradas liberadas", ac.entradas ?? 0),
+        cartao("Entradas validadas na portaria", ac.entradas ?? 0),
         cartao("Pessoas atendidas", ac.pessoas ?? 0),
-        cartao("Saídas", ac.saidas ?? 0),
         cartao("Negados", ac.negados ?? 0),
         cartao("Cadastros novos", cad.pessoas_novas ?? 0),
         cartao("Pré-cadastros recebidos", cad.pre_cadastros_recebidos ?? 0),
     );
+
+    // Passagens lidas das faciais (PO 16/12/2026). Dias enviados antes disso não têm.
+    const fa = d.faciais ?? { entradas: 0, saidas: 0, negadas: 0, por_facial: [] };
+    $("numeros-faciais").replaceChildren(
+        cartao("Entradas nas faciais", fa.entradas ?? 0),
+        cartao("Saídas nas faciais", fa.saidas ?? 0),
+        cartao("Rostos não liberados", fa.negadas ?? 0),
+    );
+    $("faciais").replaceChildren(
+        ...(fa.por_facial ?? []).map((f) => {
+            const tr = document.createElement("tr");
+            for (const [texto, classe] of [
+                [f.facial ?? "—"],
+                [f.ponto ?? "—"],
+                [`${f.entradas ?? 0}`, "num"],
+                [`${f.saidas ?? 0}`, "num"],
+                [`${f.negadas ?? 0}`, "num"],
+            ]) {
+                const td = document.createElement("td");
+                td.textContent = texto;
+                if (classe) td.className = classe;
+                tr.append(td);
+            }
+            return tr;
+        }),
+    );
+    $("sem-faciais").hidden = (fa.por_facial ?? []).length > 0;
 
     const linhas = meus.map((cx) => {
         const tr = document.createElement("tr");

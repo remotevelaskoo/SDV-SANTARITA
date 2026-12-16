@@ -5,6 +5,8 @@ namespace App\Services\Gestao;
 use App\Models\CaixaMovimentacao;
 use App\Models\CaixaTurno;
 use App\Models\Contribuicao;
+use App\Models\Equipamento;
+use App\Models\EquipamentoEventoRecebido;
 use App\Models\HistoricoAcesso;
 use App\Models\Pessoa;
 use App\Models\PreRegistration;
@@ -74,6 +76,7 @@ class MetricasDia
                 'pre_cadastros_recebidos' => PreRegistration::query()->whereBetween('submitted_at', [$inicio, $fim])->count(),
                 'pre_cadastros_aguardando' => PreRegistration::query()->where('status', 'aguardando')->count(),
             ],
+            'faciais' => $this->faciais($inicio, $fim),
             'caixas' => $this->caixas($inicio, $fim),
             'pessoas' => $this->pessoas($inicio, $fim),
             'gerado_em' => now()->toIso8601String(),
@@ -102,6 +105,49 @@ class MetricasDia
                     'operador' => $acesso->operator?->name,
                 ];
             })->values()->all();
+    }
+
+    /**
+     * Passagens lidas das próprias faciais (PO 16/12/2026): é lá que as saídas
+     * acontecem de verdade. Só contagens por facial; nenhum nome sai daqui.
+     *
+     * @return array{entradas: int, saidas: int, negadas: int, por_facial: list<array<string, mixed>>}
+     */
+    private function faciais(Carbon $inicio, Carbon $fim): array
+    {
+        $linhas = EquipamentoEventoRecebido::query()
+            ->where('tipo', 'passagem')
+            ->whereBetween('ocorrido_no_equipamento_em', [$inicio, $fim])
+            ->selectRaw('equipamento_id, direcao, resultado_equipamento as resultado, count(*) as n')
+            ->groupBy('equipamento_id', 'direcao', 'resultado_equipamento')
+            ->get();
+
+        $nomes = Equipamento::query()->whereIn('id', $linhas->pluck('equipamento_id')->unique()->all())
+            ->with('vinculoVigente.pontoAcesso')->get()->keyBy('id');
+
+        $porFacial = [];
+        $totais = ['entradas' => 0, 'saidas' => 0, 'negadas' => 0];
+        foreach ($linhas as $linha) {
+            $id = (string) $linha->equipamento_id;
+            $equipamento = $nomes[$id] ?? null;
+            $porFacial[$id] ??= [
+                'facial' => $equipamento?->nome ?? 'Facial removida',
+                'ponto' => $equipamento?->vinculoVigente?->pontoAcesso?->nome,
+                'entradas' => 0, 'saidas' => 0, 'negadas' => 0,
+            ];
+            $n = (int) $linha->n;
+            if ($linha->resultado === 'negado') {
+                $porFacial[$id]['negadas'] += $n;
+                $totais['negadas'] += $n;
+            } elseif ($linha->resultado === 'liberado' && in_array($linha->direcao, ['entrada', 'saida'], true)) {
+                $campo = $linha->direcao === 'entrada' ? 'entradas' : 'saidas';
+                $porFacial[$id][$campo] += $n;
+                $totais[$campo] += $n;
+            }
+        }
+        usort($porFacial, fn (array $a, array $b) => strcmp($a['facial'], $b['facial']));
+
+        return [...$totais, 'por_facial' => $porFacial];
     }
 
     /** Caixas abertos no dia ou ainda abertos, com o que cada um arrecadou. @return list<array<string, mixed>> */

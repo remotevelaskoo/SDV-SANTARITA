@@ -15,6 +15,7 @@ use App\Models\Equipamento;
 use App\Models\EquipamentoEventoRecebido;
 use App\Models\OperacaoIntegracao as Operacao;
 use App\Models\Pessoa;
+use App\Services\Gestao\MetricasDia;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\Feature\Integracoes\Concerns\MontaCenarioIntegracao;
@@ -129,5 +130,28 @@ class PassagensFaciaisTest extends TestCase
     {
         $this->actingAs($this->usuarioCom('integracoes.gerenciar'))->get(route('passagens-faciais'))->assertRedirect(route('home'));
         $this->actingAs($this->usuarioCom('validacao.registrar'))->get(route('passagens-faciais'))->assertOk();
+    }
+
+    public function test_painel_de_gestao_recebe_entradas_e_saidas_de_cada_facial_sem_nomes(): void
+    {
+        $entrada = $this->terminalAtivo(['nome' => 'Facial Morador', 'direcao' => 'entrada']);
+        $saida = $this->terminalAtivo(['nome' => 'Facial Saída', 'direcao' => 'saida']);
+        $pessoa = Pessoa::factory()->create(['nome' => 'Marta Moradora']);
+        $employeeNo = str_replace('-', '', $this->credencialDe($pessoa)->id);
+
+        $this->simulador()->registrarEventoNoTerminal($entrada->id, ['serial' => '1', 'tipo' => 'passagem', 'instante' => now()->subMinutes(5)->format(DATE_ATOM), 'resultado' => 'liberado', 'credencial' => $employeeNo]);
+        $this->simulador()->registrarEventoNoTerminal($entrada->id, ['serial' => '2', 'tipo' => 'passagem', 'instante' => now()->subMinutes(4)->format(DATE_ATOM), 'resultado' => 'negado']);
+        $this->simulador()->registrarEventoNoTerminal($saida->id, ['serial' => '1', 'tipo' => 'passagem', 'instante' => now()->subMinutes(3)->format(DATE_ATOM), 'resultado' => 'liberado', 'credencial' => $employeeNo]);
+        $this->coletar($entrada);
+        $this->coletar($saida);
+
+        $faciais = app(MetricasDia::class)->calcular(now())['faciais'];
+
+        $this->assertSame(1, $faciais['entradas']);
+        $this->assertSame(1, $faciais['saidas']);
+        $this->assertSame(1, $faciais['negadas']);
+        $this->assertSame(['Facial Morador', 'Facial Saída'], array_column($faciais['por_facial'], 'facial'));
+        $this->assertSame([1, 0, 1], [$faciais['por_facial'][0]['entradas'], $faciais['por_facial'][0]['saidas'], $faciais['por_facial'][0]['negadas']]);
+        $this->assertStringNotContainsString('Marta', json_encode($faciais), 'Contagens das faciais não levam nome.');
     }
 }
