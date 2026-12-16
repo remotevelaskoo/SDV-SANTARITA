@@ -164,6 +164,52 @@
             </section>
         @endif
 
+        @php($faciais = $this->faciais)
+        @if ($faciais !== [] && $ficha['status'] === 'ativo')
+            <section class="property-section-card pessoa-ficha__faciais" aria-labelledby="pessoa-faciais-titulo" wire:key="pessoa-faciais-{{ $currentPessoaId }}">
+                <header>
+                    <div>
+                        <h3 id="pessoa-faciais-titulo">Faciais</h3>
+                        <p>Onde o cadastro desta pessoa está. Se uma facial perdeu o cadastro, ficou fora da rede ou acabou de ser instalada, sincronize de novo.</p>
+                    </div>
+                    <x-ui.button variant="secondary" size="sm" wire:click="sincronizarFaciais" wire:loading.attr="disabled" wire:target="sincronizarFaciais">
+                        <span wire:loading.remove wire:target="sincronizarFaciais">Sincronizar com as faciais</span>
+                        <span wire:loading wire:target="sincronizarFaciais">Sincronizando…</span>
+                    </x-ui.button>
+                </header>
+                @if ($resultadoSincronizacao)
+                    <x-ui.alert :variant="$resultadoSincronizacao['variant']" :title="$resultadoSincronizacao['title']">
+                        {{ $resultadoSincronizacao['message'] }}
+                        @foreach ($resultadoSincronizacao['avisos'] ?? [] as $aviso)
+                            <br><small>{{ $aviso }}</small>
+                        @endforeach
+                        @if (! empty($resultadoSincronizacao['foto']))
+                            <br><small>{{ $resultadoSincronizacao['foto']['title'] }}. {{ $resultadoSincronizacao['foto']['message'] }}</small>
+                        @endif
+                    </x-ui.alert>
+                @endif
+                @foreach ($faciais as $facial)
+                    @php([$rotulo, $tom] = match ($facial['estado']) {
+                        'sincronizado' => ['Confirmado', 'success'],
+                        'aguardando', 'processando', 'enviado' => ['Na fila', 'info'],
+                        'atualizacao_pendente' => ['Aguardando conferência', 'warning'],
+                        'falha', 'intervencao_necessaria' => ['Não recebeu', 'danger'],
+                        'removido' => ['Removido', 'neutral'],
+                        default => ['Não enviado', 'neutral'],
+                    })
+                    <div class="pessoa-ficha__linha">
+                        <div>
+                            <strong>{{ $facial['nome'] }} · {{ $facial['ponto'] }}</strong>
+                            <small>
+                                {{ $facial['atualizado'] ? 'Atualizado em '.$facial['atualizado'] : 'Nenhum envio para esta facial' }}{{ $facial['foto'] === 'sincronizado' ? ' · com foto' : '' }}{{ $facial['erro'] && $tom === 'danger' ? ' · '.$facial['erro'] : '' }}
+                            </small>
+                        </div>
+                        <x-ui.badge :variant="$tom">{{ $rotulo }}</x-ui.badge>
+                    </div>
+                @endforeach
+            </section>
+        @endif
+
         @php($dadosIdent = $this->dadosIdentificacao)
         <section class="validation-person-data" aria-labelledby="pessoa-dados-titulo" wire:key="pessoa-dados-{{ $currentPessoaId }}">
             <header>

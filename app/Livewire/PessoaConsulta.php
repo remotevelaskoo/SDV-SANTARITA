@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Acesso\Aplicacao\AutorizacoesAcesso;
+use App\Acesso\Aplicacao\EnvioFacial;
 use App\Acesso\Aplicacao\SituacaoPessoa;
 use App\Integracoes\Dominio\Excecoes\RegraIntegracaoViolada;
 use App\Livewire\Concerns\ConferenciaDadosIdentificacao;
@@ -96,7 +97,8 @@ class PessoaConsulta extends Component
         $this->cancelarEdicaoIdentificacao();
         $this->dadosIdentificacaoSalvos = false;
         $this->currentPessoaId = $pessoa->id;
-        unset($this->ficha, $this->dadosIdentificacao);
+        $this->resultadoSincronizacao = null;
+        unset($this->ficha, $this->dadosIdentificacao, $this->faciais);
 
         $audit->record(
             action: 'consultou_pessoa',
@@ -112,6 +114,7 @@ class PessoaConsulta extends Component
         $this->cancelarEdicaoIdentificacao();
         $this->dadosIdentificacaoSalvos = false;
         $this->currentPessoaId = null;
+        $this->resultadoSincronizacao = null;
     }
 
     /** Autorização (sem vínculo) que o operador está encerrando na ficha. */
@@ -237,6 +240,41 @@ class PessoaConsulta extends Component
         $this->motivoSituacao = '';
         $this->confirmaExclusao = false;
         unset($this->ficha, $this->pessoas, $this->contagens);
+    }
+
+    /** @var array{variant: string, title: string, message: string, avisos: list<string>, foto?: array<string, string>|null}|null */
+    public ?array $resultadoSincronizacao = null;
+
+    /**
+     * "Sincronizar com as faciais" (PO, 16/12/2026): reenvia o cadastro que
+     * o SDV já autoriza a todas as faciais ativas. Útil quando uma facial
+     * perdeu o cadastro, ficou fora da rede ou acabou de ser instalada.
+     */
+    public function sincronizarFaciais(EnvioFacial $envio): void
+    {
+        $usuario = Auth::user();
+        abort_unless($usuario instanceof User && $usuario->hasPermission('facial.enviar'), 403);
+
+        $pessoa = $this->currentPessoaId ? Pessoa::query()->find($this->currentPessoaId) : null;
+        if ($pessoa === null) {
+            return;
+        }
+
+        $this->resultadoSincronizacao = $envio->sincronizar($pessoa, $usuario)->paraTela();
+        unset($this->faciais);
+    }
+
+    /** @return list<array{id: string, nome: string, ponto: string, estado: string, foto: ?string, erro: ?string, atualizado: ?string}> */
+    #[Computed]
+    public function faciais(): array
+    {
+        $usuario = Auth::user();
+        $pessoa = $this->currentPessoaId ? Pessoa::query()->find($this->currentPessoaId) : null;
+        if ($pessoa === null || ! $usuario instanceof User || ! $usuario->hasPermission('facial.enviar')) {
+            return [];
+        }
+
+        return app(EnvioFacial::class)->situacaoNasFaciais($pessoa, $usuario)->all();
     }
 
     /** Na consulta, corrigir dados exige só a permissão de gerenciar pessoas. */
