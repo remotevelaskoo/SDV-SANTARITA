@@ -113,6 +113,25 @@ class EnvioFacial
      */
     public const MENSAGEM_CAIXA_FECHADO = 'Abra o caixa do seu posto para liberar a entrada. Sem caixa aberto, a portaria só consulta.';
 
+    /**
+     * Pedido do PO (16/12/2026): na facial, o turista vale só até as 23:59:59
+     * do dia do envio (no fuso da portaria). No SDV a visita segue com o prazo
+     * dela (até 24 h). Nunca passa do fim da visita no SDV. Se a visita começa
+     * num dia futuro, vale o fim do dia em que ela começa.
+     */
+    public static function fimNaFacialDoTurista(DateTimeImmutable $inicio, ?DateTimeImmutable $fim): ?DateTimeImmutable
+    {
+        if (! config('acesso.turista.facial_ate_fim_do_dia', true)) {
+            return $fim;
+        }
+        $fuso = new \DateTimeZone((string) config('acesso.fuso_operacional', 'America/Sao_Paulo'));
+        $agora = now()->toDateTimeImmutable();
+        $referencia = ($inicio > $agora ? $inicio : $agora)->setTimezone($fuso);
+        $fimDoDia = $referencia->setTime(23, 59, 59);
+
+        return $fim !== null && $fim < $fimDoDia ? $fim : $fimDoDia;
+    }
+
     public function caixaFechadoPara(User $operador): bool
     {
         return $this->turnos->caixaAberto($operador) === null;
@@ -186,13 +205,22 @@ class EnvioFacial
         }
 
         $credencial = $this->autorizacoes->credencialDe($autorizacao);
+        $inicio = DateTimeImmutable::createFromInterface($credencial->vigencia_inicio);
+        $fim = $credencial->vigencia_fim !== null ? DateTimeImmutable::createFromInterface($credencial->vigencia_fim) : null;
+        if ($autorizacao->tipo === AutorizacaoAcesso::TIPO_TURISTA) {
+            $fimDoDia = self::fimNaFacialDoTurista($inicio, $fim);
+            if ($fimDoDia != $fim) {
+                $fim = $fimDoDia;
+                $avisos[] = 'Na facial, o turista vale até '.$fim->format('d/m/Y H:i').'. No SDV a visita continua até '.$credencial->vigencia_fim->format('d/m/Y H:i').'.';
+            }
+        }
         $dados = new CredencialParaSincronizar(
             credencialId: $credencial->id,
             tipo: CredencialAcesso::TIPO_CADASTRO,
             titularReferencia: $pessoa->id,
             nomeExibicao: $pessoa->nomeExibicao(),
-            vigenciaInicio: DateTimeImmutable::createFromInterface($credencial->vigencia_inicio),
-            vigenciaFim: $credencial->vigencia_fim !== null ? DateTimeImmutable::createFromInterface($credencial->vigencia_fim) : null,
+            vigenciaInicio: $inicio,
+            vigenciaFim: $fim,
             direcao: $terminal->direcao ?? Direcao::Entrada,
         );
 
@@ -213,7 +241,7 @@ class EnvioFacial
         }
         if ($existente !== null) {
             return $this->resultado($existente, $terminal, $credencial, 'ja_solicitado', $avisos)
-                ->comFoto($this->solicitarFoto($pessoa, $terminal, $credencial, $ator));
+                ->comFoto($this->solicitarFoto($pessoa, $terminal, $credencial, $ator, $fim));
         }
 
         try {
@@ -242,7 +270,7 @@ class EnvioFacial
         );
 
         return $this->resultado($operacao, $terminal, $credencial, 'solicitado', $avisos)
-            ->comFoto($this->solicitarFoto($pessoa, $terminal, $credencial, $ator));
+            ->comFoto($this->solicitarFoto($pessoa, $terminal, $credencial, $ator, $fim));
     }
 
     /**
@@ -251,8 +279,9 @@ class EnvioFacial
      *
      * @return array{situacao: string, estado: ?string, mensagem: string}
      */
-    public function solicitarFoto(Pessoa $pessoa, Equipamento $terminal, CredencialAcesso $credencial, User $ator): array
+    public function solicitarFoto(Pessoa $pessoa, Equipamento $terminal, CredencialAcesso $credencial, User $ator, ?DateTimeImmutable $fimNaFacial = null): array
     {
+        $expiraEm = $fimNaFacial ?? $credencial->vigencia_fim;
         $link = PessoaArquivo::query()
             ->where('pessoa_id', $pessoa->id)
             ->where('category', 'foto')
@@ -271,7 +300,7 @@ class EnvioFacial
             default => null,
         };
 
-        $pedido = DB::transaction(function () use ($pessoa, $terminal, $credencial, $ator, $arquivo, $bloqueio): array {
+        $pedido = DB::transaction(function () use ($pessoa, $terminal, $credencial, $ator, $arquivo, $bloqueio, $expiraEm): array {
             $registro = FotoFacialSincronizacao::query()->lockForUpdate()
                 ->where('equipamento_id', $terminal->id)
                 ->where('credencial_id', $credencial->id)
@@ -306,7 +335,7 @@ class EnvioFacial
                     agregadoTipo: 'credencial',
                     agregadoId: $credencial->id,
                     ator: $ator,
-                    expiraEm: $credencial->vigencia_fim,
+                    expiraEm: $expiraEm,
                 );
             } catch (RegraIntegracaoViolada $e) {
                 return ['situacao' => 'recusado', 'estado' => null, 'mensagem' => $e->getMessage()];
